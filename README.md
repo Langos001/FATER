@@ -4,7 +4,7 @@ A Blender 5.3+ add-on for rendering model presentations in a separate studio whi
 
 ## Quick start
 
-1. Download [FATER 1.9.1](FATER_1.9.1.zip) and use **Install from Disk** in Blender Preferences. Keep the ZIP intact.
+1. Download the `FATER_*.zip` asset from the [latest release](https://github.com/Magyarman/FATER/releases/latest) and use **Install from Disk** in Blender Preferences. Keep the ZIP intact.
 2. Select your model, press **N** in the 3D Viewport and open **FATER**.
 3. Choose Studio, Indoor or Outdoor. Preview and adjust the camera and lighting as needed.
 4. Choose an output folder and passes, then render the current frame or the animation.
