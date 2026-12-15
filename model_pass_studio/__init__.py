@@ -195,7 +195,7 @@ class STUDIO_OT_stop(bpy.types.Operator):
         return {'FINISHED'}
 
 class STUDIO_PT_panel(bpy.types.Panel):
-    bl_label="Fast Technical Render (FATER)"
+    bl_label="FATER (Fast Technical Render)"
     bl_idname="STUDIO_PT_presentation"
     bl_space_type='VIEW_3D'
     bl_region_type='UI'
