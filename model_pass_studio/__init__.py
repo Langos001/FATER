@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+"""Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing."""
 import bpy, json, os, subprocess, tempfile, re
 from pathlib import Path
 from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty
@@ -246,7 +247,13 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
-classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
+class FATERPreferences(bpy.types.AddonPreferences):
+    bl_idname=__package__
+
+    def draw(self,context):
+        self.layout.label_multiline(text=__doc__,translate=False)
+
+classes=(FATERPreferences,StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
     flame.register()
     for c in classes:

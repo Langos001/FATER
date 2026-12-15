@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 id = "model_pass_studio"
-version = "1.6.8"
+version = "1.6.9"
 
 name = "Fast Technical Render (FATER)"
-tagline = "Render a model breakdown with lighting and material passes"
+tagline = "Make a technical render fast"
 maintainer = "Fast Technical Render (FATER)"
 type = "add-on"
 blender_version_min = "5.3.0"
