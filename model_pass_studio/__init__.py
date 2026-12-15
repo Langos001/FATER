@@ -19,6 +19,7 @@ class RenderProgress:
         self.active_pass='UV' if 'UV' in keys else keys[0]
         self.pass_started=monotonic()
         self.percent=0
+        self.movies=[]
         self.ordinal=self.total=1
         self.prefix=''
         self.offset=0
@@ -43,7 +44,14 @@ class RenderProgress:
             pass
 
     def update(self,line):
-        if line.startswith('MPS frame '):
+        if line.startswith('FATER_VIDEO '):
+            _,key,index,total=line.split()
+            self.percent=min(99,int(100*int(index)/int(total)))
+            self.label='Encoding '+key
+            if self.active_pass!=key:
+                self.active_pass=key
+                self.pass_started=monotonic()
+        elif line.startswith('MPS frame '):
             self.ordinal,self.total,frame=map(int,line.split()[2:])
             self.prefix=f'{self.ordinal}/{self.total} • '
             self.label=f'Frame {frame}'
@@ -105,24 +113,41 @@ def refresh():
                     if region.type=='UI':
                         region.tag_redraw()
 
+def rock_chair():
+    if job or not progress or progress.percent!=100:
+        return None
+    active=False
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type=='VIEW_3D' and area.spaces.active.show_region_ui:
+                for region in area.regions:
+                    if region.type=='UI' and region.active_panel_category=='FATER':
+                        region.tag_redraw()
+                        active=True
+    return 1/flame.FPS if active else .5
+
 def poll_job():
     global job,status
     if not job:
         return
     proc,tmp,n=job
     if proc.poll() is None:
-        progress.read(folder/'render.log')
+        progress.read(folder/('video.log' if progress.movies else 'render.log'))
         progress.quiet=monotonic()-progress.last_update>60
         status='Waiting for render update…' if progress.quiet else progress.prefix+progress.label
         refresh()
         return .5 if progress.quiet else 1/flame.FPS
     if progress.cancelled:
         status="Render cancelled"
-    elif proc.returncode or sum(1 for _ in folder.rglob('*.png'))!=n:
+    elif progress.movies and (proc.returncode or not all(p.is_file() and p.stat().st_size for p in progress.movies)):
+        status="Incomplete • see video.log"
+    elif not progress.movies and (proc.returncode or sum(1 for _ in folder.rglob('*.png'))!=n):
         status="Incomplete • see render.log"
     else:
         progress.percent=100
         status=''
+        if not bpy.app.background and not bpy.app.timers.is_registered(rock_chair):
+            bpy.app.timers.register(rock_chair)
     job=None
     refresh()
     tmp.cleanup()
@@ -190,6 +215,8 @@ class STUDIO_OT_render(bpy.types.Operator):
             else:
                 raise RuntimeError("Choose another output folder")
             base=Path(tmp.name)
+            if self.animation:
+                (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
             prefs=context.preferences.addons['cycles'].preferences
@@ -212,6 +239,82 @@ class STUDIO_OT_render(bpy.types.Operator):
         except Exception as e:
             tmp.cleanup()
             self.report({'ERROR'},str(e))
+            return {'CANCELLED'}
+
+def video_settings(scene):
+    r=scene.render
+    return dict(size=[x*r.resolution_percentage//100 for x in (r.resolution_x,r.resolution_y)],
+                fps=r.fps,fps_base=r.fps_base,aspect=[r.pixel_aspect_x,r.pixel_aspect_y])
+
+class STUDIO_OT_video(bpy.types.Operator):
+    bl_idname="modelstudio.video"
+    bl_label="Video from sequence"
+    bl_description="Create silent H.264 MP4s for all pass folders. Shift-click to choose another sequence folder"
+    directory: StringProperty(subtype='DIR_PATH',options={'SKIP_SAVE'})
+    filter_folder: BoolProperty(default=True,options={'HIDDEN'})
+
+    def invoke(self,context,event):
+        if not event.shift and folder and any((folder/k).is_dir() for k in passes):
+            self.directory=str(folder)
+            return self.execute(context)
+        if folder:
+            self.directory=str(folder.parent)+os.sep
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self,context):
+        global folder,progress,job,status
+        if job:
+            return {'CANCELLED'}
+        tmp=tempfile.TemporaryDirectory(prefix='fater_video_')
+        try:
+            root=Path(bpy.path.abspath(self.directory)).resolve() if self.directory else folder
+            if not root or not root.is_dir():
+                raise ValueError('Choose a FATER sequence folder')
+            one=root.name if root.name in passes and any(root.glob('*.png')) else None
+            if one:
+                root=root.parent
+            info=root/'.fater.json'
+            cfg=json.loads(info.read_text(encoding='utf8')) if info.exists() else video_settings(owner(context.scene))
+            if any(x%2 for x in cfg['size']):
+                raise ValueError('H.264 requires an even output width and height')
+            items=[]
+            for key in ([one] if one else passes):
+                sub=root/key
+                if not sub.is_dir():
+                    continue
+                sequences={}
+                for path in sub.glob('*.png'):
+                    match=re.fullmatch(r'(.+?)_(-?\d+)',path.stem)
+                    if match:
+                        sequences.setdefault(match[1],[]).append((int(match[2]),str(path)))
+                for name,sequence in sequences.items():
+                    dest=sub/'_video'/(name+'.mp4')
+                    suffix=1
+                    while dest.exists():
+                        dest=sub/'_video'/f'{name}_{suffix:03}.mp4'
+                        suffix+=1
+                    items.append(dict(key=key,dest=str(dest),files=[p for _,p in sorted(sequence)]))
+            if not items:
+                raise ValueError('No numbered PNGs found in the pass folders')
+            cfg['items']=items
+            file=Path(tmp.name)/'video.json'
+            file.write_text(json.dumps(cfg),encoding='utf8')
+            cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
+                 '-P',str(Path(__file__).with_name('video.py')),'--',str(file)]
+            with (root/'video.log').open('wb') as log:
+                proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            folder=root
+            job=(proc,tmp,len(items))
+            progress=RenderProgress([items[0]['key']])
+            progress.movies=[Path(item['dest']) for item in items]
+            progress.label=status='Preparing video…'
+            bpy.app.timers.register(poll_job,persistent=True)
+            refresh()
+            return {'FINISHED'}
+        except Exception as exc:
+            tmp.cleanup()
+            self.report({'ERROR'},str(exc))
             return {'CANCELLED'}
 
 class STUDIO_OT_stop(bpy.types.Operator):
@@ -260,7 +363,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         row=l.column(align=True)
         row.scale_y=1.4
         if job:
-            row.operator("modelstudio.stop",icon='CANCEL')
+            row.operator("modelstudio.stop",text='Cancel encoding' if progress.movies else 'Cancel render',icon='CANCEL')
         else:
             row.enabled=any(getattr(p,k.lower()) for k in passes)
             for label,key in [('Render Current Frame','photo'),('Render Animation','sequence')]:
@@ -275,10 +378,12 @@ class STUDIO_PT_panel(bpy.types.Panel):
             flame.finished(l)
         if status:
             l.label(text=status,icon='TIME' if job else 'INFO')
+        if not job:
+            l.operator('modelstudio.video',icon_value=flame.frames['filmstrip'].icon_id)
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
-classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
+classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
     flame.register()
     for c in classes:
@@ -294,6 +399,8 @@ def unregister():
         poll_job()
     if bpy.app.timers.is_registered(poll_job):
         bpy.app.timers.unregister(poll_job)
+    if bpy.app.timers.is_registered(rock_chair):
+        bpy.app.timers.unregister(rock_chair)
     del bpy.types.Scene.studio_source
     del bpy.types.Scene.model_studio
     for c in reversed(classes):

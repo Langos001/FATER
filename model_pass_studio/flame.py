@@ -37,17 +37,25 @@ def register():
     anchor=frames.new('anchor')
     anchor.image_size=(32,32)
     anchor.image_pixels_float=marker.ravel()
-    for key in set(PASS_SCENES.values()):
+    pixels=np.zeros((96,96,4),dtype=np.float32)
+    pixels[11:85,3:93]=1
+    for left in (9,75):
+        for top in (17,36,55,74):
+            pixels[top:top+8,left:left+12]=0
+    for top in (17,52):
+        pixels[top:top+27,27:69]=0
+    icon=frames.new('filmstrip')
+    icon.icon_size=(32,32)
+    icon.icon_pixels_float=pixels.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
+    for key in set(PASS_SCENES.values())|{'sleeping'}:
         load_scene(key)
     global handler
     handler=bpy.types.SpaceView3D.draw_handler_add(tint,(),'UI','POST_PIXEL')
 
-# Each value names a dad_<id>.bin animation. Passes may share a sprite set.
+# Worker order with all passes enabled.
 PASS_SCENES={
-    'Combined':'towel', 'Clay':'extinguisher',
-    'Wireframe':'goulash', 'Viewport':'cake',
-    'Metallic':'extinguisher', 'Roughness':'goulash',
-    'Normal':'cake', 'UV':'towel',
+    'UV':'panic','Combined':'horror','Clay':'tissue','Wireframe':'broom',
+    'Viewport':'towel','Metallic':'extinguisher','Roughness':'goulash','Normal':'cake',
 }
 
 def load_scene(key):
@@ -74,6 +82,10 @@ handler=None
 pending=set()
 
 def finished(layout):
+    if frames:
+        chair=layout.row()
+        chair.alignment='CENTER'
+        chair.template_icon(icon_value=frames['sleeping'+str(int(monotonic()*FPS)%COUNT)].icon_id,scale=7.5)
     row=layout.row(align=True)
     row.alignment='CENTER'
     row.ui_units_y=1.2
