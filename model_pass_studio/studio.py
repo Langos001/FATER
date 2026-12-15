@@ -10,7 +10,7 @@ def inherit(s,src):
             setattr(s.cycles,key,getattr(src.cycles,key))
     s.cycles.preview_samples=src.cycles.preview_samples
 
-def setup(s,src,meshes,dg,use_camera,preset='Studio',existing=None):
+def setup(s,src,meshes,dg,use_camera,preset='Studio',existing=None,bounds=None):
     D=bpy.data
     r=s.render
     inherit(s,src)
@@ -20,7 +20,7 @@ def setup(s,src,meshes,dg,use_camera,preset='Studio',existing=None):
         root.objects.link(o)
         o.location=location
         return o
-    pts=[o.matrix_world@Vector(v) for o in meshes for v in o.bound_box]
+    pts=bounds or [o.matrix_world@Vector(v) for o in meshes for v in o.bound_box]
     lo=Vector(map(min,zip(*pts)))
     hi=Vector(map(max,zip(*pts)))
     center=(lo+hi)*.5

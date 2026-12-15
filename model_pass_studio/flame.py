@@ -16,6 +16,18 @@ def register():
     frames = bpy.utils.previews.new()
     y,x = (np.indices((96,96),dtype=np.float32)+.5)/96
     x -= .5
+    for key,count in (('photo',1),('sequence',3)):
+        pixels=np.zeros((96,96,4),dtype=np.float32)
+        for i in range(count):
+            shift=(i-1)*.14 if count==3 else 0
+            dx,dy=abs(x+shift),abs(y-.5+shift)
+            w,h=(.34,.235) if count==3 else (.46,.33)
+            pixels[(dx<=w+.045)&(dy<=h+.045)]=0
+            pixels[(dx<=w)&(dy<=h)]=1
+            pixels[(dx<w-.083)&(dy<h-.083)]=0
+        icon=frames.new(key)
+        icon.icon_size=(32,32)
+        icon.icon_pixels_float=pixels.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
     # Blender does not expose a label's resolved position. Use a small
     # registration strip in the layout to locate the row after UI scaling.
     marker=np.zeros((32,32,4),dtype=np.float32)

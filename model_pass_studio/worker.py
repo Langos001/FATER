@@ -15,32 +15,43 @@ src=D.scenes[cfg['scene']]
 win=bpy.context.window
 win.scene=src
 win.view_layer=src.view_layers[cfg['layer']]
-dg=bpy.context.evaluated_depsgraph_get()
-meshes=[]
-bones=[]
-rigs=set()
-for name in cfg['models']:
-    obj=src.objects[name]
-    ev=obj.evaluated_get(dg)
-    mesh=D.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=dg)
-    if not mesh or not mesh.polygons:
-        continue
-    for i,slot in enumerate(ev.material_slots):
-        if i<len(mesh.materials):
-            mesh.materials[i]=slot.material.original if slot.material else None
-    o=D.objects.new('Subject',mesh)
-    o.matrix_world=ev.matrix_world.copy()
-    meshes.append(o)
-    rig=obj.find_armature()
-    if rig and rig not in rigs:
-        rigs.add(rig)
-        arm=rig.evaluated_get(dg)
-        bones.extend((arm.matrix_world@b.head,arm.matrix_world@b.tail) for b in arm.pose.bones if b.bone.use_deform and b.length>0)
-if not meshes:
-    raise ValueError('No polygon surfaces in selection')
-if 'UV' in keys:
-    print('MPS UV',flush=True)
-    print(export_uv(meshes,out/(cfg['name']+'_UV.png'),4096,cfg['alpha']),flush=True)
+animation=cfg['animation']
+frames=range(src.frame_start,src.frame_end+1,src.frame_step) if animation else [src.frame_current]
+bounds=None
+
+def destination(key):
+    if animation:
+        return out/key/f"{cfg['name']}_{key}_{frame:04d}.png"
+    return out/f"{cfg['name']}_{key}.png"
+
+def collect():
+    global dg,meshes,bones
+    dg=bpy.context.evaluated_depsgraph_get()
+    meshes=[]
+    bones=[]
+    rigs=set()
+    for name in cfg['models']:
+        obj=src.objects[name]
+        ev=obj.evaluated_get(dg)
+        mesh=D.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=dg)
+        if not mesh or not mesh.polygons:
+            continue
+        for i,slot in enumerate(ev.material_slots):
+            if i<len(mesh.materials):
+                mesh.materials[i]=slot.material.original if slot.material else None
+        o=D.objects.new('Subject',mesh)
+        o.matrix_world=ev.matrix_world.copy()
+        meshes.append(o)
+        rig=obj.find_armature()
+        if rig and rig not in rigs:
+            rigs.add(rig)
+            arm=rig.evaluated_get(dg)
+            bones.extend((arm.matrix_world@b.head,arm.matrix_world@b.tail) for b in arm.pose.bones if b.bone.use_deform and b.length>0)
+    if not meshes:
+        raise ValueError('No polygon surfaces in selection')
+    if 'UV' in keys:
+        print('MPS UV',flush=True)
+        print(export_uv(meshes,destination('UV'),4096,cfg['alpha']),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
@@ -121,7 +132,7 @@ def run():
     from studio import setup
     root=s.collection
     existing=D.scenes.get(cfg['studio']) if cfg['studio'] else None
-    cam,center,span=setup(s,src,meshes,dg,cfg['camera'],existing=existing)
+    cam,center,span=setup(s,src,meshes,dg,cfg['camera'],existing=existing,bounds=bounds)
     if existing:
         print('Using studio',existing.name,cam.data.lens,[o.name for o in existing.objects if o.type=='LIGHT'],flush=True)
     source_layer=src.view_layers[cfg['layer']].cycles
@@ -253,7 +264,44 @@ def run():
     import shutil
     for key in keys:
         if key!='UV':
-            shutil.move(str(base/('result_'+key+'.png')),str(out/(cfg['name']+'_'+key+'.png')))
-if keys!=['UV']:
-    run()
+            shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
 
+if animation:
+    for key in keys:
+        (out/key).mkdir(exist_ok=True)
+    if not cfg['studio'] and not cfg['camera'] and keys!=['UV']:
+        # A single fixed studio framing keeps travel and changes of pose visible.
+        import itertools
+        low=[float('inf')]*3
+        high=[-float('inf')]*3
+        for number,frame in enumerate(frames):
+            if number%20==0:
+                print('MPS scan',frame,flush=True)
+            src.frame_set(frame)
+            graph=bpy.context.evaluated_depsgraph_get()
+            for name in cfg['models']:
+                ev=src.objects[name].evaluated_get(graph)
+                for corner in ev.bound_box:
+                    v=ev.matrix_world@Vector(corner)
+                    low=list(map(min,low,v))
+                    high=list(map(max,high,v))
+        bounds=[Vector(v) for v in itertools.product(*zip(low,high))]
+
+def generated_ids():
+    return {item for kind in ('scenes','collections','objects','meshes','curves','materials',
+            'node_groups','lights','cameras','worlds') for item in getattr(D,kind)}
+
+for number,frame in enumerate(frames,1):
+    if animation:
+        print('MPS frame',number,len(frames),frame,flush=True)
+        src.frame_set(frame)
+        if cfg['studio']:
+            D.scenes[cfg['studio']].frame_set(frame)
+        original=generated_ids()
+    collect()
+    if keys!=['UV']:
+        run()
+    if number<len(frames):
+        win.scene=src
+        win.view_layer=src.view_layers[cfg['layer']]
+        D.batch_remove(ids=list(generated_ids()-original))

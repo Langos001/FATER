@@ -16,6 +16,8 @@ class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
     def __init__(self):
         self.percent=0
+        self.ordinal=self.total=1
+        self.prefix=''
         self.offset=0
         self.layers=[]
         self.index=-1
@@ -38,12 +40,21 @@ class RenderProgress:
             pass
 
     def update(self,line):
-        if line.startswith('MPS layers: '):
+        if line.startswith('MPS frame '):
+            self.ordinal,self.total,frame=map(int,line.split()[2:])
+            self.prefix=f'{self.ordinal}/{self.total} • '
+            self.label=f'Frame {frame}'
+            self.layers=[]
+            self.index=-1
+            self.step(0)
+        elif line.startswith('MPS scan '):
+            self.label='Framing animation…'
+        elif line.startswith('MPS layers: '):
             self.layers=line.split(': ',1)[1].split(',')
-            self.percent=5
+            self.step(5)
         elif line.startswith('MPS UV'):
             self.label='Drawing UV layout'
-            self.percent=3
+            self.step(3)
         elif 'Start rendering: ' in line:
             name=line.rsplit(', ',1)[-1]
             if name in self.layers:
@@ -51,7 +62,7 @@ class RenderProgress:
                 self.label='Rendering '+('Combined' if name=='Surface' else name)
                 self.advance(0)
         elif 'Saved:' in line and 'result_' in line:
-            self.percent=max(self.percent,97)
+            self.step(97)
             self.label='Saving images'
         elif self.index>=0:
             match=re.search(r'\bSample (\d+)/(\d+)',line)
@@ -63,7 +74,10 @@ class RenderProgress:
                     self.label='Compositing'
 
     def advance(self,fraction):
-        self.percent=max(self.percent,min(94,int(5+89*(self.index+fraction)/len(self.layers))))
+        self.step(min(94,5+89*(self.index+fraction)/len(self.layers)))
+
+    def step(self,value):
+        self.percent=max(self.percent,min(99,int(((self.ordinal-1)*100+value)/self.total)))
 
 class StudioSettings(bpy.types.PropertyGroup):
     active_studio: StringProperty(default="Studio")
@@ -92,12 +106,12 @@ def poll_job():
     if proc.poll() is None:
         progress.read(folder/'render.log')
         progress.quiet=monotonic()-progress.last_update>60
-        status='Waiting for render update…' if progress.quiet else progress.label
+        status='Waiting for render update…' if progress.quiet else progress.prefix+progress.label
         refresh()
         return .5 if progress.quiet else 1/flame.FPS
     if progress.cancelled:
         status="Render cancelled"
-    elif proc.returncode or len(list(folder.glob('*.png')))!=n:
+    elif proc.returncode or sum(1 for _ in folder.rglob('*.png'))!=n:
         status="Incomplete • see render.log"
     else:
         progress.percent=100
@@ -123,8 +137,15 @@ from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
 
 class STUDIO_OT_render(bpy.types.Operator):
     bl_idname="modelstudio.render"
-    bl_label="Render Presentation"
-    bl_description="Render the current frame in a separate Blender process"
+    bl_label="Render Image"
+    animation: BoolProperty(default=False,options={'SKIP_SAVE','HIDDEN'})
+
+    @classmethod
+    def description(cls,context,properties):
+        if properties.animation:
+            s=owner(context.scene)
+            return f"Render frames {s.frame_start}–{s.frame_end}, step {s.frame_step}, as a PNG sequence for each selected pass"
+        return "Render the current frame for each selected pass"
 
     def execute(self,context):
         global job,status,folder,progress
@@ -162,7 +183,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             else:
                 raise RuntimeError("Choose another output folder")
             base=Path(tmp.name)
-            cfg=dict(scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
+            cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
             prefs=context.preferences.addons['cycles'].preferences
             cfg['backend']=prefs.compute_device_type
@@ -174,7 +195,8 @@ class STUDIO_OT_render(bpy.types.Operator):
             with (out/'render.log').open('wb') as log:
                 proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             folder=out
-            job=(proc,tmp,len(keys))
+            count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
+            job=(proc,tmp,len(keys)*count)
             progress=RenderProgress()
             status="Preparing studio…"
             bpy.app.timers.register(poll_job,persistent=True)
@@ -227,13 +249,14 @@ class STUDIO_PT_panel(bpy.types.Panel):
         output.prop(p,'path',text="")
         if not p.path:
             output.label(text="Presentation • "+("Project folder" if bpy.data.filepath else "Home folder"))
-        row=l.row()
-        row.scale_y=1.5
+        row=l.column(align=True)
+        row.scale_y=1.4
         if job:
             row.operator("modelstudio.stop",icon='CANCEL')
         else:
             row.enabled=any(getattr(p,k.lower()) for k in passes)
-            row.operator("modelstudio.render",icon='RENDER_STILL')
+            for label,key in [('Render Image','photo'),('Render Animation','sequence')]:
+                row.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
         if job and progress:
             if not progress.cancelled and not progress.quiet:
                 flame.draw(l)
