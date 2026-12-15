@@ -14,7 +14,10 @@ progress = None
 
 class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
-    def __init__(self):
+    def __init__(self,keys=passes):
+        self.surface=next((k for k in keys if k in ('Combined','Metallic','Roughness','Normal')),'Combined')
+        self.active_pass='UV' if 'UV' in keys else keys[0]
+        self.pass_started=monotonic()
         self.percent=0
         self.ordinal=self.total=1
         self.prefix=''
@@ -53,13 +56,17 @@ class RenderProgress:
             self.layers=line.split(': ',1)[1].split(',')
             self.step(5)
         elif line.startswith('MPS UV'):
+            self.active_pass='UV'
+            self.pass_started=monotonic()
             self.label='Drawing UV layout'
             self.step(3)
         elif 'Start rendering: ' in line:
             name=line.rsplit(', ',1)[-1]
             if name in self.layers:
                 self.index=self.layers.index(name)
-                self.label='Rendering '+('Combined' if name=='Surface' else name)
+                self.active_pass=self.surface if name=='Surface' else name
+                self.pass_started=monotonic()
+                self.label='Rendering '+self.active_pass
                 self.advance(0)
         elif 'Saved:' in line and 'result_' in line:
             self.step(97)
@@ -80,7 +87,6 @@ class RenderProgress:
         self.percent=max(self.percent,min(99,int(((self.ordinal-1)*100+value)/self.total)))
 
 class StudioSettings(bpy.types.PropertyGroup):
-    dad_scene: bpy.props.EnumProperty(name="Render Animation Indicator",items=flame.OPTIONS,default="cycle",description="Sidebar animation only. Does not affect exported images")
     active_studio: StringProperty(default="Studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
@@ -198,8 +204,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             folder=out
             count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
             job=(proc,tmp,len(keys)*count)
-            progress=RenderProgress()
-            flame.begin()
+            progress=RenderProgress(keys)
             status="Preparing studio…"
             bpy.app.timers.register(poll_job,persistent=True)
             refresh()
@@ -248,8 +253,6 @@ class STUDIO_PT_panel(bpy.types.Panel):
         section("Background",'WORLD').prop(p,'alpha')
         override=section("Render Override",'OPTIONS')
         override.prop(p,'samples')
-        if not job:
-            override.prop(p,'dad_scene',text='Loading Scene')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
         if not p.path:
@@ -264,7 +267,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
                 row.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
         if job and progress:
             if not progress.cancelled and not progress.quiet:
-                flame.draw(l,p)
+                flame.draw(l,progress)
             bar=l.row()
             bar.scale_y=1.2
             bar.progress(factor=progress.percent/100,type='BAR',text=f"{progress.percent}%")

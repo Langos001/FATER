@@ -37,28 +37,18 @@ def register():
     anchor=frames.new('anchor')
     anchor.image_size=(32,32)
     anchor.image_pixels_float=marker.ravel()
-    for key,_,_ in SCENES:
+    for key in set(PASS_SCENES.values()):
         load_scene(key)
     global handler
     handler=bpy.types.SpaceView3D.draw_handler_add(tint,(),'UI','POST_PIXEL')
 
-# Add a tuple here and a matching dad_<id>.bin to extend the cast.
-SCENES=[
-    ('towel','Wet Towel','Try to smother the flames with a wet towel'),
-    ('extinguisher','Fire Extinguisher','Bring out the fire extinguisher'),
-    ('goulash','Goulash','Stir a cauldron of goulash'),
-    ('cake','Chimney Cake','Turn a chimney cake over the flames'),
-]
-OPTIONS=[('cycle','Cycle All','Switch scenes every four seconds')]+SCENES
-started=0
-next_scene=0
-first=0
-
-def begin():
-    global started,first,next_scene
-    started=monotonic()
-    first=next_scene
-    next_scene=(first+1)%len(SCENES)
+# Each value names a dad_<id>.bin animation. Passes may share a sprite set.
+PASS_SCENES={
+    'Combined':'towel', 'Clay':'extinguisher',
+    'Wireframe':'goulash', 'Viewport':'cake',
+    'Metallic':'extinguisher', 'Roughness':'goulash',
+    'Normal':'cake', 'UV':'towel',
+}
 
 def load_scene(key):
     import numpy as np
@@ -71,17 +61,14 @@ def load_scene(key):
         rgba[:,:,:3]*=rgba[:,:,3:]
         frame.image_pixels_float=rgba.ravel()
 
-def draw(layout,settings):
+def draw(layout,progress):
     if not frames:
         return
-    elapsed=max(0,monotonic()-started)
-    key=settings.dad_scene
-    if key=='cycle':
-        key=SCENES[(first+int(elapsed//4))%len(SCENES)][0]
+    elapsed=max(0,monotonic()-progress.pass_started)
+    key=PASS_SCENES[progress.active_pass]
     row=layout.row()
     row.alignment='CENTER'
     row.template_icon(icon_value=frames[key+str(int(elapsed*FPS)%COUNT)].icon_id,scale=7.5)
-    layout.prop(settings,'dad_scene',text='')
 
 handler=None
 pending=set()
