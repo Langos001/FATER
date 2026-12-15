@@ -137,7 +137,7 @@ from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
 
 class STUDIO_OT_render(bpy.types.Operator):
     bl_idname="modelstudio.render"
-    bl_label="Render Image"
+    bl_label="Render Current Frame"
     animation: BoolProperty(default=False,options={'SKIP_SAVE','HIDDEN'})
 
     @classmethod
@@ -255,7 +255,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
             row.operator("modelstudio.stop",icon='CANCEL')
         else:
             row.enabled=any(getattr(p,k.lower()) for k in passes)
-            for label,key in [('Render Image','photo'),('Render Animation','sequence')]:
+            for label,key in [('Render Current Frame','photo'),('Render Animation','sequence')]:
                 row.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
         if job and progress:
             if not progress.cancelled and not progress.quiet:
