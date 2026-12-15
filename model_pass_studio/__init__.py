@@ -247,13 +247,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
-class FATERPreferences(bpy.types.AddonPreferences):
-    bl_idname=__package__
-
-    def draw(self,context):
-        self.layout.label_multiline(text=__doc__,translate=False)
-
-classes=(FATERPreferences,StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
+classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
     flame.register()
     for c in classes:
