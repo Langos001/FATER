@@ -1,0 +1,9 @@
+/*
+!/.gitignore
+!/README.md
+!/model_pass_studio/
+!/animate_dad.py
+!/more_dads.py
+!/FATER_1.9.1.zip
+__pycache__/
+done*.png

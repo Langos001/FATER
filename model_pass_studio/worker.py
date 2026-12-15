@@ -1,0 +1,307 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import sys,json,bpy
+from pathlib import Path
+from mathutils import Vector
+sys.path.insert(0,str(Path(__file__).parent))
+from uv import export_uv
+
+base=Path(sys.argv[-1])
+cfg=json.loads((base/'job.json').read_text(encoding='utf8'))
+out=Path(cfg['out'])
+keys=cfg['keys']
+D=bpy.data
+bpy.ops.wm.open_mainfile(filepath=str(base/'source.blend'),load_ui=False,use_scripts=False)
+src=D.scenes[cfg['scene']]
+win=bpy.context.window
+win.scene=src
+win.view_layer=src.view_layers[cfg['layer']]
+animation=cfg['animation']
+frames=range(src.frame_start,src.frame_end+1,src.frame_step) if animation else [src.frame_current]
+bounds=None
+
+def destination(key):
+    if animation:
+        return out/key/f"{cfg['name']}_{key}_{frame:04d}.png"
+    return out/f"{cfg['name']}_{key}.png"
+
+def collect():
+    global dg,meshes,bones
+    dg=bpy.context.evaluated_depsgraph_get()
+    meshes=[]
+    bones=[]
+    rigs=set()
+    for name in cfg['models']:
+        obj=src.objects[name]
+        ev=obj.evaluated_get(dg)
+        mesh=D.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=dg)
+        if not mesh or not mesh.polygons:
+            continue
+        for i,slot in enumerate(ev.material_slots):
+            if i<len(mesh.materials):
+                mesh.materials[i]=slot.material.original if slot.material else None
+        o=D.objects.new('Subject',mesh)
+        o.matrix_world=ev.matrix_world.copy()
+        meshes.append(o)
+        rig=obj.find_armature()
+        if rig and rig not in rigs:
+            rigs.add(rig)
+            arm=rig.evaluated_get(dg)
+            bones.extend((arm.matrix_world@b.head,arm.matrix_world@b.tail) for b in arm.pose.bones if b.bone.use_deform and b.length>0)
+    if not meshes:
+        raise ValueError('No polygon surfaces in selection')
+    if 'UV' in keys:
+        print('MPS UV',flush=True)
+        print(export_uv(meshes,destination('UV'),4096,cfg['alpha']),flush=True)
+
+def material(name,color,emit=False):
+    m=D.materials.new(name)
+    m.use_nodes=True
+    p=m.node_tree.nodes.get('Principled BSDF')
+    p.inputs['Base Color'].default_value=(*color,1)
+    if emit:
+        p.inputs['Emission Color'].default_value=(*color,1)
+        p.inputs['Emission Strength'].default_value=.6
+    return m
+
+def instrument(mat,maps):
+    mat.use_nodes=True
+    t=mat.node_tree
+    p=next((x for x in t.nodes if x.type=='BSDF_PRINCIPLED' and not x.mute),None)
+    for k in maps:
+        a=t.nodes.new('ShaderNodeOutputAOV')
+        a.aov_name='Studio'+k
+        dest=a.inputs['Color']
+        custom=next((x for x in t.nodes if x.type=='OUTPUT_AOV' and x.aov_name.lower()==k.lower() and not x.mute),None)
+        socket=next((i for i in custom.inputs if i.is_linked),None) if custom else None
+        if socket is None and p:
+            socket=p.inputs[k]
+            if k=='Normal':
+                srcnode=socket.links[0].from_node if socket.is_linked else None
+                socket=srcnode.inputs['Color'] if srcnode and srcnode.type=='NORMAL_MAP' else None
+        if socket and socket.is_linked:
+            t.links.new(socket.links[0].from_socket,dest)
+        elif socket and k=='Normal':
+            dest.default_value=socket.default_value
+        else:
+            val=socket.default_value if socket else (.5 if k=='Roughness' else 0)
+            dest.default_value=(.5,.5,1,1) if k=='Normal' else (val,val,val,1)
+
+def map_shader(source,key):
+    # Cycles denoises Combined, not arbitrary shader AOVs. Present the map as
+    # unlit color in its own layer so the project's native denoiser handles it.
+    mat=source.copy()
+    tree=mat.node_tree
+    output=tree.get_output_node('CYCLES') or tree.nodes.new('ShaderNodeOutputMaterial')
+    aov=next(n for n in tree.nodes if n.type=='OUTPUT_AOV' and n.aov_name=='Studio'+key)
+    def transfer(src,dst):
+        if src.is_linked:
+            tree.links.new(src.links[0].from_socket,dst)
+        else:
+            dst.default_value=src.default_value
+    emit=tree.nodes.new('ShaderNodeEmission')
+    transfer(aov.inputs['Color'],emit.inputs['Color'])
+    result=emit.outputs[0]
+    bsdf=next((x for x in tree.nodes if x.type=='BSDF_PRINCIPLED' and not x.mute),None)
+    if bsdf and (bsdf.inputs['Alpha'].is_linked or bsdf.inputs['Alpha'].default_value<1):
+        mix=tree.nodes.new('ShaderNodeMixShader')
+        transfer(bsdf.inputs['Alpha'],mix.inputs[0])
+        tree.links.new(tree.nodes.new('ShaderNodeBsdfTransparent').outputs[0],mix.inputs[1])
+        tree.links.new(result,mix.inputs[2])
+        result=mix.outputs[0]
+    tree.links.new(result,output.inputs['Surface'])
+    return mat
+
+def run():
+    if cfg['backend']!='NONE':
+        prefs=bpy.context.preferences.addons['cycles'].preferences
+        prefs.compute_device_type=cfg['backend']
+        prefs.refresh_devices()
+        for dev in prefs.devices:
+            if dev.id in cfg['devices']:
+                dev.use=cfg['devices'][dev.id]
+    s=D.scenes.new('Studio')
+    r=s.render
+    r.engine='CYCLES'
+    r.resolution_x=src.render.resolution_x
+    r.resolution_y=src.render.resolution_y
+    r.resolution_percentage=src.render.resolution_percentage
+    r.film_transparent=True
+    s.cycles.samples=cfg['samples']
+    s.cycles.max_bounces=4
+    s.frame_set(src.frame_current)
+    from studio import setup
+    root=s.collection
+    existing=D.scenes.get(cfg['studio']) if cfg['studio'] else None
+    cam,center,span=setup(s,src,meshes,dg,cfg['camera'],existing=existing,bounds=bounds)
+    if existing:
+        print('Using studio',existing.name,cam.data.lens,[o.name for o in existing.objects if o.type=='LIGHT'],flush=True)
+    source_layer=src.view_layers[cfg['layer']].cycles
+    enabled=s.cycles.use_denoising and source_layer.use_denoising
+    print('Project render denoising',enabled,s.cycles.denoiser,s.cycles.denoising_quality,
+          s.cycles.denoising_prefilter,s.cycles.denoising_input_passes,s.cycles.denoising_use_gpu,flush=True)
+    win.scene=s
+    win.view_layer.update()
+    groups={}
+    maps=[k for k in keys if k in ('Normal','Metallic','Roughness')]
+    native=maps if enabled else []
+    for k in ('Surface','Clay','Wireframe','Viewport',*native):
+        if (k=='Surface' and ('Combined' in keys or (maps and not enabled))) or k in keys:
+            groups[k]=D.collections.new('Studio '+k)
+            root.children.link(groups[k])
+    if existing:
+        for obj in existing.objects:
+            if obj.get('mp_proxy') or obj.hide_render or obj.type in {'LIGHT','CAMERA','EMPTY'}:
+                continue
+            for key in ('Surface','Clay','Wireframe'):
+                if key in groups:
+                    groups[key].objects.link(obj)
+    clay=material('Porcelain',(.72,.72,.72))
+    black=material('Lines',(.003,.003,.003))
+    black.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=0
+    cache={}
+    shaders={}
+    for o in meshes:
+        if 'Surface' in groups or native:
+            if 'Surface' in groups:
+                groups['Surface'].objects.link(o)
+            if not o.data.materials:
+                o.data.materials.append(None)
+            for i,m in enumerate(list(o.data.materials)):
+                if m not in cache:
+                    copy=m.copy() if m else material('Default',(.55,.55,.55))
+                    cache[m]=copy
+                    instrument(copy,maps)
+                o.data.materials[i]=cache[m]
+            for key in native:
+                dup=o.copy()
+                groups[key].objects.link(dup)
+                for slot in dup.material_slots:
+                    pair=(slot.material,key)
+                    if pair not in shaders:
+                        shaders[pair]=map_shader(*pair)
+                    slot.link='OBJECT'
+                    slot.material=shaders[pair]
+        for k in ('Clay','Wireframe'):
+            if k not in groups:
+                continue
+            mesh=o.data.copy()
+            mesh.materials.clear()
+            mesh.materials.append(clay)
+            dup=D.objects.new(k,mesh)
+            groups[k].objects.link(dup)
+            mesh.transform(o.matrix_world)
+            if o.matrix_world.is_negative:
+                mesh.flip_normals()
+            if k=='Wireframe':
+                mesh.materials.append(black)
+                w=dup.modifiers.new('Topology','WIREFRAME')
+                w.use_replace=False
+                w.offset=0.65
+                w.use_even_offset=False
+                w.use_boundary=True
+                w.material_offset=1
+                w.thickness=span*.0016
+    if 'Viewport' in groups:
+        from viewport import build_viewport
+        build_viewport(groups['Viewport'],meshes,cam,bones if cfg['grid'] else [],center,span,r.resolution_x,r.resolution_y,cfg['grid'])
+    layers={}
+    for k,col in groups.items():
+        l=s.view_layers.new(k) if layers else s.view_layers[0]
+        l.name=k
+        layers[k]=l
+        for other in groups.values():
+            if other!=col:
+                l.layer_collection.children[other.name].exclude=True
+        if k=='Surface' and not enabled:
+            for key in maps:
+                a=l.aovs.add()
+                a.name='Studio'+key
+                a.type='COLOR'
+        l.cycles.use_denoising=source_layer.use_denoising
+        for field in ('denoising_pass_follow_reflections','denoising_pass_use_albedo_roughness_weighting'):
+            setattr(l.cycles,field,getattr(source_layer,field))
+        l.update_render_passes()
+    c=s.compositing_node_group=D.node_groups.new('Studio','CompositorNodeTree')
+    c.interface.new_socket(name='Image',in_out='OUTPUT',socket_type='NodeSocketColor')
+    output=c.nodes.new('NodeGroupOutput')
+    f=c.nodes.new('CompositorNodeOutputFile')
+    f.directory='//'
+    f.file_name='result_'
+    def fmt(settings):
+        settings.media_type='IMAGE'
+        settings.file_format='PNG'
+        settings.color_mode='RGBA' if cfg['alpha'] else 'RGB'
+    fmt(f.format)
+    link=c.links.new
+    for index,k in enumerate(layers):
+        node=c.nodes.new('CompositorNodeRLayers')
+        node.layer=k
+        if index==0:
+            link(node.outputs['Image'],output.inputs[0])
+        label='Combined' if k=='Surface' else k
+        if label in keys:
+            item=f.file_output_items.new('RGBA',label)
+            if k in native:
+                item.override_node_format=True
+                fmt(item.format)
+                item.format.color_management='OVERRIDE'
+                item.format.view_settings.view_transform='Raw'
+            link(node.outputs['Image'],f.inputs[label])
+        if k=='Surface' and not enabled:
+            for key in maps:
+                i=f.file_output_items.new('RGBA',key)
+                i.override_node_format=True
+                fmt(i.format)
+                i.format.color_management='OVERRIDE'
+                i.format.view_settings.view_transform='Raw'
+                a=c.nodes.new('CompositorNodeSetAlpha')
+                a.inputs['Type'].default_value='Replace Alpha'
+                link(node.outputs['Studio'+key],a.inputs[0])
+                link(node.outputs['Alpha'],a.inputs[1])
+                link(a.outputs[0],f.inputs[key])
+    print('MPS layers: '+','.join(layers),flush=True)
+    bpy.ops.render.render(scene=s.name)
+    import shutil
+    for key in keys:
+        if key!='UV':
+            shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
+
+if animation:
+    for key in keys:
+        (out/key).mkdir(exist_ok=True)
+    if not cfg['studio'] and not cfg['camera'] and keys!=['UV']:
+        # A single fixed studio framing keeps travel and changes of pose visible.
+        import itertools
+        low=[float('inf')]*3
+        high=[-float('inf')]*3
+        for number,frame in enumerate(frames):
+            if number%20==0:
+                print('MPS scan',frame,flush=True)
+            src.frame_set(frame)
+            graph=bpy.context.evaluated_depsgraph_get()
+            for name in cfg['models']:
+                ev=src.objects[name].evaluated_get(graph)
+                for corner in ev.bound_box:
+                    v=ev.matrix_world@Vector(corner)
+                    low=list(map(min,low,v))
+                    high=list(map(max,high,v))
+        bounds=[Vector(v) for v in itertools.product(*zip(low,high))]
+
+def generated_ids():
+    return {item for kind in ('scenes','collections','objects','meshes','curves','materials',
+            'node_groups','lights','cameras','worlds') for item in getattr(D,kind)}
+
+for number,frame in enumerate(frames,1):
+    if animation:
+        print('MPS frame',number,len(frames),frame,flush=True)
+        src.frame_set(frame)
+        if cfg['studio']:
+            D.scenes[cfg['studio']].frame_set(frame)
+        original=generated_ids()
+    collect()
+    if keys!=['UV']:
+        run()
+    if number<len(frames):
+        win.scene=src
+        win.view_layer=src.view_layers[cfg['layer']]
+        D.batch_remove(ids=list(generated_ids()-original))
