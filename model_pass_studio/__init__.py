@@ -80,6 +80,7 @@ class RenderProgress:
         self.percent=max(self.percent,min(99,int(((self.ordinal-1)*100+value)/self.total)))
 
 class StudioSettings(bpy.types.PropertyGroup):
+    dad_scene: bpy.props.EnumProperty(name="Render Animation Indicator",items=flame.OPTIONS,default="cycle",description="Sidebar animation only. Does not affect exported images")
     active_studio: StringProperty(default="Studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
@@ -198,6 +199,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
             job=(proc,tmp,len(keys)*count)
             progress=RenderProgress()
+            flame.begin()
             status="Preparing studio…"
             bpy.app.timers.register(poll_job,persistent=True)
             refresh()
@@ -244,7 +246,10 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if p.viewport:
             b.prop(p,'grid')
         section("Background",'WORLD').prop(p,'alpha')
-        section("Render Override",'OPTIONS').prop(p,'samples')
+        override=section("Render Override",'OPTIONS')
+        override.prop(p,'samples')
+        if not job:
+            override.prop(p,'dad_scene',text='Loading Scene')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
         if not p.path:
@@ -259,7 +264,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
                 row.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
         if job and progress:
             if not progress.cancelled and not progress.quiet:
-                flame.draw(l)
+                flame.draw(l,p)
             bar=l.row()
             bar.scale_y=1.2
             bar.progress(factor=progress.percent/100,type='BAR',text=f"{progress.percent}%")

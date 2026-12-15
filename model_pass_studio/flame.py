@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small looping activity icon for the FATER sidebar."""
 import bpy.utils.previews
-from math import sin, tau
+from pathlib import Path
+import zlib
 from time import monotonic
 
 frames = None
-COUNT = 20
+COUNT = 30
 FPS = 15
 
 def register():
@@ -36,32 +37,51 @@ def register():
     anchor=frames.new('anchor')
     anchor.image_size=(32,32)
     anchor.image_pixels_float=marker.ravel()
+    for key,_,_ in SCENES:
+        load_scene(key)
     global handler
     handler=bpy.types.SpaceView3D.draw_handler_add(tint,(),'UI','POST_PIXEL')
-    for i in range(COUNT):
-        t = tau*i/COUNT
-        pixels = np.zeros((96,96,4),dtype=np.float32)
-        def tongue(cx,cy,width,height,lean,color):
-            v = np.clip((y-cy)/height,0,1)
-            center = cx + lean*v*v + .09*v*np.sin(t*2-v*6)
-            radius = width*2.6*np.sqrt(v)*(1-v)
-            pixels[np.abs(x-center)<radius] = (*color,1)
-        red=(1,.24,.055)
-        tongue(0,.035,.32,.88+.055*sin(3*t),-.08+.09*sin(t),red)
-        tongue(-.18,.15,.15,.45+.085*sin(2*t),-.11,red)
-        tongue(.19,.16,.145,.49+.085*sin(3*t+2),.12,red)
-        tongue(0,.045,.243,.63+.05*sin(3*t-1),.065,(1,.56,.035))
-        tongue(0,.05,.156,.39+.055*sin(2*t),-.035,(1,.91,.36))
-        tongue(0,.055,.089,.215+.025*sin(3*t),.02,(1,1,.87))
-        icon = frames.new(str(i))
-        icon.image_size=(32,32)
-        icon.image_pixels_float=pixels.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
 
-def draw(layout):
-    if frames:
-        row=layout.row()
-        row.alignment='CENTER'
-        row.template_icon(icon_value=frames[str(int(monotonic()*FPS)%COUNT)].icon_id,scale=1.6)
+# Add a tuple here and a matching dad_<id>.bin to extend the cast.
+SCENES=[
+    ('towel','Wet Towel','Try to smother the flames with a wet towel'),
+    ('extinguisher','Fire Extinguisher','Bring out the fire extinguisher'),
+    ('goulash','Goulash','Stir a cauldron of goulash'),
+    ('cake','Chimney Cake','Turn a chimney cake over the flames'),
+]
+OPTIONS=[('cycle','Cycle All','Switch scenes every four seconds')]+SCENES
+started=0
+next_scene=0
+first=0
+
+def begin():
+    global started,first,next_scene
+    started=monotonic()
+    first=next_scene
+    next_scene=(first+1)%len(SCENES)
+
+def load_scene(key):
+    import numpy as np
+    raw=zlib.decompress(Path(__file__).with_name('dad_'+key+'.bin').read_bytes())
+    sprites=np.frombuffer(raw,np.uint8).reshape(COUNT,160,160,4)
+    for i,sprite in enumerate(sprites):
+        frame=frames.new(key+str(i))
+        frame.image_size=(160,160)
+        rgba=sprite.astype(np.float32)/255
+        rgba[:,:,:3]*=rgba[:,:,3:]
+        frame.image_pixels_float=rgba.ravel()
+
+def draw(layout,settings):
+    if not frames:
+        return
+    elapsed=max(0,monotonic()-started)
+    key=settings.dad_scene
+    if key=='cycle':
+        key=SCENES[(first+int(elapsed//4))%len(SCENES)][0]
+    row=layout.row()
+    row.alignment='CENTER'
+    row.template_icon(icon_value=frames[key+str(int(elapsed*FPS)%COUNT)].icon_id,scale=7.5)
+    layout.prop(settings,'dad_scene',text='')
 
 handler=None
 pending=set()
