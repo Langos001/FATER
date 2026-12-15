@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import bpy, json, os, subprocess, tempfile, re
+from pathlib import Path
+from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty
+from time import monotonic
+from . import flame
+
+passes = ['Combined','Clay','Wireframe','Viewport','Metallic','Roughness','Normal','UV']
+job = None
+status = ''
+folder = None
+progress = None
+
+class RenderProgress:
+    """Track actual Cycles samples, reserving time for setup and file output."""
+    def __init__(self):
+        self.percent=0
+        self.offset=0
+        self.layers=[]
+        self.index=-1
+        self.cancelled=False
+        self.last_update=monotonic()
+        self.quiet=False
+        self.label='Preparing studio…'
+
+    def read(self,path):
+        try:
+            with path.open('rb') as log:
+                log.seek(self.offset)
+                for raw in log:
+                    if not raw.endswith(b'\n'):
+                        break
+                    self.offset+=len(raw)
+                    self.last_update=monotonic()
+                    self.update(raw.decode('utf8','replace').strip())
+        except OSError:
+            pass
+
+    def update(self,line):
+        if line.startswith('MPS layers: '):
+            self.layers=line.split(': ',1)[1].split(',')
+            self.percent=5
+        elif line.startswith('MPS UV'):
+            self.label='Drawing UV layout'
+            self.percent=3
+        elif 'Start rendering: ' in line:
+            name=line.rsplit(', ',1)[-1]
+            if name in self.layers:
+                self.index=self.layers.index(name)
+                self.label='Rendering '+('Combined' if name=='Surface' else name)
+                self.advance(0)
+        elif 'Saved:' in line and 'result_' in line:
+            self.percent=max(self.percent,97)
+            self.label='Saving images'
+        elif self.index>=0:
+            match=re.search(r'\bSample (\d+)/(\d+)',line)
+            if match:
+                self.advance(.96*int(match[1])/max(1,int(match[2])))
+            elif line.endswith('| Finished'):
+                self.advance(1)
+                if self.index+1==len(self.layers):
+                    self.label='Compositing'
+
+    def advance(self,fraction):
+        self.percent=max(self.percent,min(94,int(5+89*(self.index+fraction)/len(self.layers))))
+
+class StudioSettings(bpy.types.PropertyGroup):
+    active_studio: StringProperty(default="Studio")
+    path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
+    camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
+    visible: BoolProperty(name="All visible models", description="Ignore selection and include all visible meshes, curves and text")
+    samples: IntProperty(name="Samples",default=64,min=1,max=1024)
+    alpha: BoolProperty(name="Transparent background",default=True)
+    grid: BoolProperty(name="Viewport grid and rig",default=True)
+    for key in passes:
+        __annotations__[key.lower()] = BoolProperty(name=key,default=True)
+
+def refresh():
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            if a.type=='VIEW_3D':
+                for region in a.regions:
+                    if region.type=='UI':
+                        region.tag_redraw()
+
+def poll_job():
+    global job,status
+    if not job:
+        return
+    proc,tmp,n=job
+    if proc.poll() is None:
+        progress.read(folder/'render.log')
+        progress.quiet=monotonic()-progress.last_update>60
+        status='Waiting for render update…' if progress.quiet else progress.label
+        refresh()
+        return .5 if progress.quiet else 1/flame.FPS
+    if progress.cancelled:
+        status="Render cancelled"
+    elif proc.returncode or len(list(folder.glob('*.png')))!=n:
+        status="Incomplete • see render.log"
+    else:
+        progress.percent=100
+        status=''
+    job=None
+    refresh()
+    tmp.cleanup()
+
+def subjects(context,p):
+    selected=set(context.selected_objects)
+    for obj in tuple(selected):
+        if obj.type in {'ARMATURE','EMPTY'}:
+            selected.update(obj.children_recursive)
+            if obj.type=='ARMATURE':
+                selected.update(o for o in context.visible_objects if o.find_armature()==obj)
+    models=[o for o in context.visible_objects if o.type in {'MESH','CURVE','SURFACE','FONT'} and not o.hide_render and not o.is_shadow_catcher]
+    if not p.visible and any(o.type in {'MESH','CURVE','SURFACE','FONT','ARMATURE','EMPTY'} for o in selected):
+        models=[o for o in models if o in selected]
+    return models
+
+from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
+                      draw_library, owner, current, names)
+
+class STUDIO_OT_render(bpy.types.Operator):
+    bl_idname="modelstudio.render"
+    bl_label="Render Presentation"
+    bl_description="Render the current frame in a separate Blender process"
+
+    def execute(self,context):
+        global job,status,folder,progress
+        if job or context.mode not in {'OBJECT','POSE'}:
+            self.report({'ERROR'},"Finish the current job and switch to Object or Pose mode")
+            return {'CANCELLED'}
+        s=owner(context.scene)
+        stage=current(context.scene)
+        p=s.model_studio
+        keys=[k for k in passes if getattr(p,k.lower())]
+        layer=context.view_layer.name
+        if context.scene!=s:
+            models=[s.objects[n] for n in names(stage) if n in s.objects]
+            layer=stage.get('mp_layer','')
+            if layer not in s.view_layers:
+                layer=s.view_layers[0].name
+        else:
+            models=subjects(context,p)
+        if not models or not keys or (stage and not stage.camera) or (not stage and p.camera and not s.camera):
+            self.report({'ERROR'},"Check model selection, enabled passes and camera")
+            return {'CANCELLED'}
+        tmp=tempfile.TemporaryDirectory(prefix='modelstudio_')
+        try:
+            root=Path(bpy.data.filepath).parent if bpy.data.filepath else Path.home()
+            dest=Path(bpy.path.abspath(p.path)) if p.path else root/'Presentation'
+            name=bpy.path.clean_name(Path(bpy.data.filepath).stem or models[0].name)[:64] or 'Model'
+            dest.mkdir(parents=True,exist_ok=True)
+            for i in range(1,10000):
+                out=dest/f"{name}_{i:03}"
+                try:
+                    out.mkdir()
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                raise RuntimeError("Choose another output folder")
+            base=Path(tmp.name)
+            cfg=dict(scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
+                     camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
+            prefs=context.preferences.addons['cycles'].preferences
+            cfg['backend']=prefs.compute_device_type
+            cfg['devices']={d.id:d.use for d in prefs.devices}
+            (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
+            bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
+            cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
+                 '--log','render','--log-level','info','-P',str(Path(__file__).with_name('worker.py')),'--',str(base)]
+            with (out/'render.log').open('wb') as log:
+                proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            folder=out
+            job=(proc,tmp,len(keys))
+            progress=RenderProgress()
+            status="Preparing studio…"
+            bpy.app.timers.register(poll_job,persistent=True)
+            refresh()
+            return {'FINISHED'}
+        except Exception as e:
+            tmp.cleanup()
+            self.report({'ERROR'},str(e))
+            return {'CANCELLED'}
+
+class STUDIO_OT_stop(bpy.types.Operator):
+    bl_idname="modelstudio.stop"
+    bl_label="Cancel render"
+    def execute(self,context):
+        if job:
+            progress.cancelled=True
+            job[0].terminate()
+        return {'FINISHED'}
+
+class STUDIO_PT_panel(bpy.types.Panel):
+    bl_label="Fast Technical Render (FATER)"
+    bl_idname="STUDIO_PT_presentation"
+    bl_space_type='VIEW_3D'
+    bl_region_type='UI'
+    bl_category="FATER"
+    def draw(self,context):
+        l=self.layout
+        src=owner(context.scene)
+        p=src.model_studio
+        settings=l.column()
+        settings.enabled=not job
+        def section(title,icon):
+            box=settings.box()
+            box.label(text=title,icon=icon)
+            return box
+        if src==context.scene:
+            subject=section("Subject",'OBJECT_DATA')
+            subject.prop(p,'visible')
+        studio=section("Studio",'LIGHT')
+        draw_library(studio,context.scene)
+        b=section("Passes",'RENDERLAYERS')
+        g=b.grid_flow(columns=2,even_columns=True,row_major=False)
+        for key in passes:
+            g.prop(p,key.lower())
+        if p.viewport:
+            b.prop(p,'grid')
+        section("Background",'WORLD').prop(p,'alpha')
+        section("Render Override",'OPTIONS').prop(p,'samples')
+        output=section("Output",'FILE_FOLDER')
+        output.prop(p,'path',text="")
+        if not p.path:
+            output.label(text="Presentation • "+("Project folder" if bpy.data.filepath else "Home folder"))
+        row=l.row()
+        row.scale_y=1.5
+        if job:
+            row.operator("modelstudio.stop",icon='CANCEL')
+        else:
+            row.enabled=any(getattr(p,k.lower()) for k in passes)
+            row.operator("modelstudio.render",icon='RENDER_STILL')
+        if job and progress:
+            if not progress.cancelled and not progress.quiet:
+                flame.draw(l)
+            bar=l.row()
+            bar.scale_y=1.2
+            bar.progress(factor=progress.percent/100,type='BAR',text=f"{progress.percent}%")
+        elif progress and progress.percent==100:
+            flame.finished(l)
+        if status:
+            l.label(text=status,icon='TIME' if job else 'INFO')
+        if folder and not job:
+            l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
+
+classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_stop,STUDIO_PT_panel)
+def register():
+    flame.register()
+    for c in classes:
+        bpy.utils.register_class(c)
+    bpy.types.Scene.studio_source=PointerProperty(type=bpy.types.Scene)
+    bpy.types.Scene.model_studio=PointerProperty(type=StudioSettings)
+
+def unregister():
+    flame.unregister()
+    if job:
+        job[0].terminate()
+        job[0].wait()
+        poll_job()
+    if bpy.app.timers.is_registered(poll_job):
+        bpy.app.timers.unregister(poll_job)
+    del bpy.types.Scene.studio_source
+    del bpy.types.Scene.model_studio
+    for c in reversed(classes):
+        bpy.utils.unregister_class(c)
+
