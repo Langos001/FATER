@@ -1,0 +1,113 @@
+# FATER changelog
+
+[Download the latest installer](https://github.com/Langos001/FATER/releases/latest) | [Installation guide](Documentation.md#installation)
+
+## FATER
+
+### [1.11.0](https://github.com/Langos001/FATER/releases/tag/v1.11.0)
+
+Added GPU-first Cycles rendering and compositing, OptiX preference, Vulkan requests and automatic CPU retry after an accelerated worker fails.
+
+### [1.10.0](https://github.com/Langos001/FATER/releases/tag/v1.10.0)
+
+Added the unlit Color pass for stills and animation. It reads Principled Base Color or a linked Color shader AOV.
+
+### [1.9.1](https://github.com/Langos001/FATER/releases/tag/v1.9.1)
+
+Changed the sidebar animation to cycle through eight scenes as overall progress advances.
+
+### [1.9.0](https://github.com/Langos001/FATER/releases/tag/v1.9.0)
+
+Added H.264 video export from PNG sequences, encoding progress and new sidebar animations.
+
+### [1.8.1](https://github.com/Langos001/FATER/releases/tag/v1.8.1)
+
+Matched sidebar animations to the active render pass.
+
+### [1.8.0](https://github.com/Langos001/FATER/releases/tag/v1.8.0)
+
+Introduced selectable animated render indicators and four illustrated scenes.
+
+### [1.7.1](https://github.com/Langos001/FATER/releases/tag/v1.7.1)
+
+Clarified the Render Current Frame and Render Animation button labels.
+
+### [1.7.0](https://github.com/Langos001/FATER/releases/tag/v1.7.0)
+
+Added numbered PNG sequences, frame progress and automatic framing across the animation range.
+
+### [1.6.11](https://github.com/Langos001/FATER/releases/tag/v1.6.11)
+
+Updated the sidebar title to FATER (Fast Technical Render).
+
+### [1.6.10](https://github.com/Langos001/FATER/releases/tag/v1.6.10)
+
+Revised Blender operator and panel registration.
+
+### [1.6.9](https://github.com/Langos001/FATER/releases/tag/v1.6.9)
+
+Expanded the add-on description in Blender.
+
+### [1.6.8](https://github.com/Langos001/FATER/releases/tag/v1.6.8)
+
+Renamed the extension, sidebar and generated studio scenes to FATER.
+
+## Model Pass Studio
+
+Earlier builds used the Model Pass Studio name.
+
+### 1.6.7
+
+Cleared the status line when processing completed.
+
+### 1.6.6
+
+Added green coloring to the completion heading.
+
+### 1.6.5
+
+Paired the completion text with a green check mark.
+
+### 1.6.4
+
+Revised spacing and lettering in the completion banner.
+
+### 1.6.3
+
+Updated the packaged completion artwork.
+
+### 1.6.2
+
+Added an illustrated completion indicator.
+
+### 1.6.1
+
+Adjusted progress display for quiet or cancelled jobs.
+
+### 1.6.0
+
+Added an animated progress indicator and feedback when render updates pause.
+
+### 1.5.0
+
+Added progress tracking based on render layers and Cycles samples.
+
+### 1.4.0
+
+Grouped sidebar controls into sections and clarified the scene camera option for studio creation and reset.
+
+### 1.3.0
+
+Added a studio library and support for reusing edited cameras, lights and worlds.
+
+### 1.2.0
+
+Inherited project denoising settings and rendered material maps on separate layers for native denoising.
+
+### 1.1.0
+
+Added sample controls, improved model selection for rigs and introduced studio setup and denoising improvements.
+
+### 1.0.0
+
+Initial Model Pass Studio package with background rendering, technical passes, viewport presentation and UV export.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-import sys,json,bpy
+import sys,json,bpy,shutil
 from pathlib import Path
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).parent))
@@ -113,14 +113,33 @@ def map_shader(source,key):
     tree.links.new(result,output.inputs['Surface'])
     return mat
 
+def choose_device(prefs):
+    available={item[0] for item in prefs.get_device_types(bpy.context)}
+    for kind in ('OPTIX','CUDA','HIP','ONEAPI','METAL'):
+        if kind not in available:
+            continue
+        try:
+            prefs.compute_device_type=kind
+            devices=prefs.get_devices_for_type(kind)
+            for dev in devices:
+                dev.use=dev.type==kind and dev.meets_driver_requirement
+            names=[dev.name for dev in devices if dev.use]
+            if names:
+                print('FATER Cycles',kind,names,flush=True)
+                return kind
+        except (RuntimeError,TypeError,ValueError) as exc:
+            print('Skipping',kind,exc,flush=True)
+    return None
+
+prefs=bpy.context.preferences.addons['cycles'].preferences
+backend=None
+if '--fater-cpu' not in sys.argv and keys!=['UV']:
+    backend=choose_device(prefs)
+if not backend:
+    (base/'cpu').touch()
+    print('FATER CPU mode',flush=True)
+
 def run():
-    if cfg['backend']!='NONE':
-        prefs=bpy.context.preferences.addons['cycles'].preferences
-        prefs.compute_device_type=cfg['backend']
-        prefs.refresh_devices()
-        for dev in prefs.devices:
-            if dev.id in cfg['devices']:
-                dev.use=cfg['devices'][dev.id]
     s=D.scenes.new('Studio')
     r=s.render
     r.engine='CYCLES'
@@ -135,6 +154,14 @@ def run():
     root=s.collection
     existing=D.scenes.get(cfg['studio']) if cfg['studio'] else None
     cam,center,span=setup(s,src,meshes,dg,cfg['camera'],existing=existing,bounds=bounds)
+    s.cycles.device=r.compositor_device='GPU' if backend else 'CPU'
+    optix=backend=='OPTIX' and prefs.has_optixdenoiser_gpu_devices()
+    gpu_denoise=bool(optix or (backend and prefs.has_oidn_gpu_devices()))
+    s.cycles.denoiser='OPTIX' if optix else 'OPENIMAGEDENOISE'
+    s.cycles.denoising_use_gpu=gpu_denoise
+    r.compositor_denoise_device='GPU' if gpu_denoise else 'CPU'
+    print('FATER render',s.cycles.device,'compositor',r.compositor_device,
+          'requested graphics',sys.argv[sys.argv.index('--gpu-backend')+1] if '--gpu-backend' in sys.argv else 'Auto',flush=True)
     if existing:
         print('Using studio',existing.name,cam.data.lens,[o.name for o in existing.objects if o.type=='LIGHT'],flush=True)
     source_layer=src.view_layers[cfg['layer']].cycles
@@ -263,7 +290,6 @@ def run():
                 link(a.outputs[0],f.inputs[key])
     print('MPS layers: '+','.join(layers),flush=True)
     bpy.ops.render.render(scene=s.name)
-    import shutil
     for key in keys:
         if key!='UV':
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))

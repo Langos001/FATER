@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing."""
-import bpy, json, os, subprocess, tempfile, re
+import bpy, json, os, subprocess, tempfile, re, sys
 from pathlib import Path
 from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty
 from time import monotonic
@@ -133,6 +133,20 @@ def rock_chair():
                         active=True
     return 1/flame.FPS if active else .5
 
+def launch_render(base, cpu=False):
+    cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1']
+    if sys.platform!='darwin':
+        cmd.extend(['--gpu-backend','opengl' if cpu else 'vulkan'])
+    cmd.extend(['--log','render','--log-level','info','-P',str(Path(__file__).with_name('worker.py')),'--'])
+    if cpu:
+        cmd.append('--fater-cpu')
+    cmd.append(str(base))
+    with (folder/'render.log').open('ab') as log:
+        if cpu:
+            log.write(b'\nFATER retry on CPU after worker failure\n')
+            log.flush()
+        return subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+
 def poll_job():
     global job,status
     if not job:
@@ -146,6 +160,20 @@ def poll_job():
         return .5 if progress.quiet else 1/flame.FPS
     if progress.cancelled:
         status="Render cancelled"
+    elif proc.returncode and not progress.movies and '--fater-cpu' not in proc.args and not (Path(tmp.name)/'cpu').exists():
+        # A driver crash can terminate Blender before Python can catch it.
+        try:
+            progress.offset=(folder/'render.log').stat().st_size
+            job=(launch_render(Path(tmp.name),cpu=True),tmp,n)
+            progress.percent=0
+            progress.layers=[]
+            progress.index=-1
+            progress.prefix=''
+            progress.label=status='Retrying on CPU…'
+            progress.last_update=monotonic()
+            return .2
+        except OSError as exc:
+            status=f"CPU retry failed: {exc}"
     elif progress.movies and (proc.returncode or not all(p.is_file() and p.stat().st_size for p in progress.movies)):
         status="Incomplete • see video.log"
     elif not progress.movies and (proc.returncode or sum(1 for _ in folder.rglob('*.png'))!=n):
@@ -226,16 +254,10 @@ class STUDIO_OT_render(bpy.types.Operator):
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
-            prefs=context.preferences.addons['cycles'].preferences
-            cfg['backend']=prefs.compute_device_type
-            cfg['devices']={d.id:d.use for d in prefs.devices}
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
-            cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
-                 '--log','render','--log-level','info','-P',str(Path(__file__).with_name('worker.py')),'--',str(base)]
-            with (out/'render.log').open('wb') as log:
-                proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             folder=out
+            proc=launch_render(base)
             count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
             job=(proc,tmp,len(keys)*count)
             progress=RenderProgress(keys)
@@ -401,6 +423,7 @@ def register():
 def unregister():
     flame.unregister()
     if job:
+        progress.cancelled=True
         job[0].terminate()
         job[0].wait()
         poll_job()
