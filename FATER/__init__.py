@@ -37,11 +37,18 @@ def load_tests():
     except (OSError,ValueError):
         return {}
 
+def resolution_key(scene):
+    r=scene.render
+    return 'x'.join(str(max(1,n*r.resolution_percentage//100)) for n in (r.resolution_x,r.resolution_y))
+
+def test_label(scene):
+    if resolution_key(scene) in tile_tests.get('resolutions',{}):
+        return 'Retest PC for best tile size'
+    return 'Test PC for best tile size'
+
 def resolution_warning(layout,scene,last):
     tested=last.get('resolution') if last else None
-    r=scene.render
-    current=[max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y)]
-    key=f'{current[0]}x{current[1]}'
+    key=resolution_key(scene)
     known=tile_tests.get('resolutions',{}).get(key)
     state=(scene.as_pointer(),key,scene.model_studio.tile_mode,known)
     if notice_state.get('state')!=state:
@@ -53,7 +60,7 @@ def resolution_warning(layout,scene,last):
     if known:
         if monotonic()<notice_state['until']:
             flame.tile_notice(layout)
-    elif tested and tested!=current:
+    elif tested and key!='x'.join(map(str,tested)):
         layout.label_multiline(text="Resolution changed, test tile size for new resolution!",
                                translate=False,icon_value=flame.frames['resolution_warning'].icon_id)
 
@@ -559,7 +566,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if p.tile_mode=='AUTO':
             test=tiles.row(align=True)
             test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
-            test.operator('modelstudio.render',text='Test PC for best tile size').calibrate=True
+            test.operator('modelstudio.render',text=test_label(src)).calibrate=True
             last=tile_tests.get('last')
             resolution_warning(tiles,src,last)
             if last:
