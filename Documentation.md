@@ -1,6 +1,6 @@
 # FATER user guide
 
-**Fast Technical Render 1.9.1** for Blender 5.3 or later
+**Fast Technical Render 1.10.0** for Blender 5.3 or later
 
 [Install](#installation) · [Render a still](#first-render) · [Make a video](#animation-and-video) · [Studios](#studios) · [Passes](#passes) · [Troubleshooting](#troubleshooting)
 
@@ -36,7 +36,7 @@ Press **Numpad 0** to check the camera framing. Adjust the camera, lights or wor
 
 ### 5. Choose the three passes
 
-Keep **Combined**, **Clay** and **Wireframe** checked. Clear the other five boxes. This gives you the finished material, a neutral surface and the mesh edges from the same angle.
+Keep **Combined**, **Clay** and **Wireframe** checked. Clear the other six boxes. This gives you the finished material, a neutral surface and the mesh edges from the same angle.
 
 ![Only Combined, Clay and Wireframe enabled](docs/tutorial/passes.png)
 
@@ -125,6 +125,7 @@ FATER uses the project's Cycles viewport denoising settings for rendered preview
 | Clay | Silhouette, proportions and surface transitions under neutral shading. |
 | Wireframe | Edge flow and polygon density over the shaded model. |
 | Viewport | A working view of the model. Toggle **Viewport grid and rig** to include those overlays. |
+| Color | Unlit Principled BSDF Base Color, including textures, in sRGB. A linked Color shader AOV takes priority. |
 | Metallic | Which parts of the material read as metal. |
 | Roughness | Changes in surface roughness across the model. |
 | Normal | Normal detail from the material, shown in color. |

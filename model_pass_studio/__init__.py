@@ -6,7 +6,7 @@ from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty
 from time import monotonic
 from . import flame
 
-passes = ['Combined','Clay','Wireframe','Viewport','Metallic','Roughness','Normal','UV']
+passes = ['Combined','Clay','Wireframe','Viewport','Color','Metallic','Roughness','Normal','UV']
 job = None
 status = ''
 folder = None
@@ -15,7 +15,7 @@ progress = None
 class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
     def __init__(self,keys=passes):
-        self.surface=next((k for k in keys if k in ('Combined','Metallic','Roughness','Normal')),'Combined')
+        self.surface=next((k for k in keys if k in ('Combined','Color','Metallic','Roughness','Normal')),'Combined')
         self.active_pass='UV' if 'UV' in keys else keys[0]
         self.cycle_started=monotonic()
         self._percent=0

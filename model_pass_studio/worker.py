@@ -74,12 +74,14 @@ def instrument(mat,maps):
         custom=next((x for x in t.nodes if x.type=='OUTPUT_AOV' and x.aov_name.lower()==k.lower() and not x.mute),None)
         socket=next((i for i in custom.inputs if i.is_linked),None) if custom else None
         if socket is None and p:
-            socket=p.inputs[k]
+            socket=p.inputs['Base Color' if k=='Color' else k]
             if k=='Normal':
                 srcnode=socket.links[0].from_node if socket.is_linked else None
                 socket=srcnode.inputs['Color'] if srcnode and srcnode.type=='NORMAL_MAP' else None
         if socket and socket.is_linked:
             t.links.new(socket.links[0].from_socket,dest)
+        elif k=='Color':
+            dest.default_value=socket.default_value if socket else mat.diffuse_color
         elif socket and k=='Normal':
             dest.default_value=socket.default_value
         else:
@@ -142,7 +144,7 @@ def run():
     win.scene=s
     win.view_layer.update()
     groups={}
-    maps=[k for k in keys if k in ('Normal','Metallic','Roughness')]
+    maps=[k for k in keys if k in ('Color','Normal','Metallic','Roughness')]
     native=maps if enabled else []
     for k in ('Surface','Clay','Wireframe','Viewport',*native):
         if (k=='Surface' and ('Combined' in keys or (maps and not enabled))) or k in keys:
@@ -245,7 +247,7 @@ def run():
                 item.override_node_format=True
                 fmt(item.format)
                 item.format.color_management='OVERRIDE'
-                item.format.view_settings.view_transform='Raw'
+                item.format.view_settings.view_transform='Standard' if k=='Color' else 'Raw'
             link(node.outputs['Image'],f.inputs[label])
         if k=='Surface' and not enabled:
             for key in maps:
@@ -253,7 +255,7 @@ def run():
                 i.override_node_format=True
                 fmt(i.format)
                 i.format.color_management='OVERRIDE'
-                i.format.view_settings.view_transform='Raw'
+                i.format.view_settings.view_transform='Standard' if key=='Color' else 'Raw'
                 a=c.nodes.new('CompositorNodeSetAlpha')
                 a.inputs['Type'].default_value='Replace Alpha'
                 link(node.outputs['Studio'+key],a.inputs[0])

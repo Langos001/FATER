@@ -11,7 +11,7 @@ Make a technical render fast, setup your own studio environment or pick one from
 3. Choose Studio, Indoor or Outdoor. Preview and adjust the camera and lighting as needed.
 4. Choose an output folder and passes, then render the current frame or the animation.
 
-Available passes include Combined, Clay, Wireframe, Viewport, Metallic, Roughness, Normal and UV. **Video from sequence** creates a silent H.264 video in each pass folder's `_video` subfolder.
+Available passes include Combined, Clay, Wireframe, Viewport, Color, Metallic, Roughness, Normal and UV. **Video from sequence** creates a silent H.264 video in each pass folder's `_video` subfolder.
 
 ## Source
 
