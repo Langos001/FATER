@@ -1,183 +1,179 @@
-# FATER user guide
+# FATER 1.16.6 user guide
 
-**Fast Technical Render 1.16.6** for Blender 5.3 or later
+**Fast Technical Render for Blender 5.3+** · [Download the installer](https://github.com/Langos001/FATER/releases/download/v1.16.6/FATER_1.16.6.zip) · [Release notes](https://github.com/Langos001/FATER/releases/tag/v1.16.6) · [Changelog](CHANGELOG.md)
 
-[Install](#installation) · [Render a still](#first-render) · [Make a video](#animation-and-video) · [Studios](#studios) · [Passes](#passes) · [Troubleshooting](#troubleshooting)
+Render a model with its finished materials, inspect its shape in clay, and show its topology from the same camera. FATER saves a separate PNG for each pass. This walkthrough uses Blender’s Suzanne mesh with a teal Principled BSDF material.
 
-Follow the FATER sidebar from top to bottom to make three matching views of a model. Then reuse those settings to export an animation. This example uses Blender’s Suzanne mesh with a teal material. Your own model works too.
+| Combined | Clay | Wireframe |
+| :---: | :---: | :---: |
+| ![Teal Suzanne under studio lighting](docs/1.16.6/Combined.png) | ![Suzanne with a neutral clay material](docs/1.16.6/Clay.png) | ![Suzanne with mesh edges visible](docs/1.16.6/Wireframe.png) |
+
+[Install](#installation) · [First render](#first-render) · [Passes](#passes) · [Quality and devices](#quality-and-devices) · [Tile calibration](#tile-calibration) · [Animation and video](#animation-and-video) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
-### 1. Install and enable FATER
+1. Download **FATER_1.16.6.zip** from the link above. Keep the ZIP intact. GitHub’s separate source archives contain the repository.
+2. In Blender, open **Edit → Preferences → Add-ons**. Open the arrow menu at the upper right, choose **Install from Disk**, and select the installer.
+3. Search for **FATER**. Check the box beside **FATER (Fast Technical Render)** if necessary.
 
-Download the `FATER_<version>.zip` asset from [Releases](https://github.com/Langos001/FATER/releases/latest). Keep it zipped. In **Edit → Preferences → Add-ons**, open the upper-right menu, choose **Install from Disk** and select the file. Search for **FATER** and check that its box is ticked.
-
-![Blender Add-ons preferences with FATER enabled and the menu arrow at top right](docs/tutorial/install.png)
+![Blender Add-ons preferences filtered to FATER, with the add-on enabled](docs/1.16.6/install.png)
 
 ## First render
 
-### 2. Select your subject and open the sidebar
+### 1. Choose what appears in the image
 
-In Object Mode, select the model. Press **N** with the pointer over the 3D Viewport and open **FATER**. Turn off **All visible models** to isolate your selection. For a character, selecting its armature includes the visible meshes bound to it.
+Save the Blender project. In Object Mode, select the model, move the pointer over the 3D Viewport and press **N**. Open the **FATER** tab on the right.
 
-![Suzanne selected in orange beside the FATER sidebar with All visible models off](docs/tutorial/subject.png)
+| New scene defaults | One selected model | Inside the studio |
+| :---: | :---: | :---: |
+| ![Default subject, camera and nine pass settings](docs/1.16.6/start.png) | ![Both subject and camera checkboxes cleared](docs/1.16.6/subject.png) | ![Studio camera, Reset to Studio and Return to Model](docs/1.16.6/studio.png) |
 
-### 3. Choose a studio
+For the example, clear **All visible models** and **Scene camera on create / reset**. The first change limits the render to your selection. The second lets FATER frame it automatically. For a rigged character, selecting the armature includes its visible bound meshes.
 
-Choose **Studio** for neutral lighting. FATER uses the scene camera by default. Turn off **Scene camera on create / reset** for automatic framing or if your scene has no camera. Click **Show Studio**.
+Leave **All visible models** enabled for an entire set. Keep **Scene camera on create / reset** enabled when you have an active camera and want its framing.
 
-![Studio dropdown, scene camera option and Show Studio button](docs/tutorial/studio.png)
+### 2. Check the studio
 
-### 4. Check the preview and return to the model
+Click **Show Studio** to preview the default setup. Use the lighting menu to choose **Studio**, **Outdoor** or **Indoor**. The **+** button creates a custom studio. The trash button removes a custom studio.
 
-Press **Numpad 0** to check the camera framing. Adjust the camera, lights or world in this separate scene. To discard those edits, click **Reset to Studio**. When ready, click **Return to Model**.
+Adjust the camera, lights or world in the studio scene. Click **Return to Model** when ready. **Edit Studio** reopens the setup. Changing the scene camera checkbox affects creation and reset. Resetting rebuilds the studio from its template and can replace your edits.
 
-![Separate studio scene with Suzanne, a light, the camera selector, reset and return buttons](docs/tutorial/preview.png)
+### 3. Choose passes and render
 
-### 5. Choose the three passes
+| Passes | Render Override | Output and actions |
+| :---: | :---: | :---: |
+| ![Combined, Clay and Wireframe enabled](docs/1.16.6/passes.png) | ![Fast quality with 64 samples and Auto tile size](docs/1.16.6/defaults.png) | ![Folder and separate device controls above each action](docs/1.16.6/devices.png) |
 
-Keep **Combined**, **Clay** and **Wireframe** checked. Clear the other six boxes. This gives you the finished material, a neutral surface and the mesh edges from the same angle.
+1. Keep **Combined**, **Clay** and **Wireframe** checked. Clear the other six passes.
+2. Enable **Transparent background** for PNGs with alpha. Set the image dimensions and percentage in Blender’s **Output Properties**. The example uses 1280 × 720 at 100%.
+3. Leave **Quality** on **Fast** and **Tile Size** on **Auto**. Use 16 samples for a quick check or keep the default 64.
+4. Choose a folder under **Output**. An empty field uses a `Presentation` folder beside the saved project, or in your home folder for an unsaved project.
+5. Leave **Current Frame Render Device** on **Auto** and click **Render Current Frame**. Click **Open Output** after the green completion message appears.
 
-![Only Combined, Clay and Wireframe enabled](docs/tutorial/passes.png)
+| During rendering | Finished |
+| :---: | :---: |
+| ![Render progress at five percent on Combined](docs/1.16.6/busy.png) | ![Green PROCESS FINISHED heading, elapsed seconds and Open Output](docs/1.16.6/done.png) |
 
-### 6. Set the background
+FATER renders a temporary snapshot in another Blender process. Changes made after launch apply to the next job. The **Took** line measures elapsed seconds including preparation. Each job gets a numbered directory, so rerendering keeps earlier results.
 
-Leave **Transparent background** checked to place the PNGs over a portfolio layout. Clear it if you want the studio background visible.
-
-![Transparent background enabled](docs/tutorial/background.png)
-
-### 7. Set the sample count
-
-Under **Render Override**, enter **16** for a quick test. For a final render, start at **64** and raise the value if the lit surfaces still look grainy.
-
-![Render Override with Samples set to 16](docs/tutorial/samples.png)
-
-### 8. Choose where to save
-
-Click the folder icon to choose a destination. A blank field uses the **Presentation** folder beside a saved project or in your home folder for an unsaved project. Each job gets a numbered subfolder.
-
-![Output field with folder picker and Presentation home folder default](docs/tutorial/output.png)
-
-### 9. Render the current frame
-
-Move the timeline to your preferred pose. Click **Render Current Frame**, the upper button with a single rectangle.
-
-![Render Current Frame above Render Animation](docs/tutorial/render.png)
-
-### 10. Follow the render
-
-The progress bar tracks the whole job. The caption shows the current operation. The father animation changes as the percentage advances. Use **Cancel render** if you need to change a setting.
-
-![A render at 6 percent with Rendering Combined under the bar](docs/tutorial/progress.png)
-
-### 11. Open the results
-
-When **PROCESS FINISHED** appears, click **Open Output**. The stills are together in the job folder. Compare the same area, such as the ear, across the three views.
-
-![Finished state with sleeping father and Open Output at the bottom](docs/tutorial/finished.png)
-
-| Combined | Clay | Wireframe |
-| --- | --- | --- |
-| ![Teal Suzanne with studio lighting](docs/tutorial/Combined.png) | ![Neutral clay shading showing the forms](docs/tutorial/Clay.png) | ![Mesh edges following the ears and face](docs/tutorial/Wireframe.png) |
-
-## Animation and video
-
-### 12. Set a frame range
-
-Use a model with animation. In Blender’s timeline set **Start** and **End**. The example uses frames **1–3** for a short test. In Output Properties, set the frame rate, choose even pixel dimensions and use a frame step of **1** to preserve timing. Check the framing at the extremes of the motion.
-
-![Timeline with the start frame at 1 and end frame at 3](docs/tutorial/timeline.png)
-
-### 13. Render the sequence
-
-Keep the same passes and click **Render Animation**, marked with stacked rectangles. FATER writes a numbered PNG for each frame in each pass folder. Here **1/3** means the first of three frames.
-
-![Render Animation with its stacked rectangle icon](docs/tutorial/render.png)
-
-![Animation progress showing frame one of three while rendering Clay](docs/tutorial/animation.png)
-
-### 14. Turn each sequence into a video
-
-Once the animation finishes, click **Video from sequence** to encode the latest job. To choose another job or just one pass, **Shift-click** the button and select its folder. Wait for encoding to finish, then click **Open Output**.
-
-![Video from sequence button with filmstrip icon above Open Output](docs/tutorial/video.png)
-
-Each pass gets a silent H.264 MP4 in its own `_video` folder. FATER uses the scene’s output dimensions and frame rate and keeps the original PNGs. For example, the Combined video from the second job in this tutorial is at `Suzanne_002/Combined/_video/Suzanne_Combined.mp4`.
-
-## Studios
-
-Choose **Studio**, **Indoor** or **Outdoor** from the studio menu. Click **Show Studio** to inspect the separate preview scene. **Edit Studio** reopens an existing setup. Adjust the lights, camera and world there, then click **Return to Model** to continue working in the original scene.
-
-| Goal | Control |
-| --- | --- |
-| Make a reusable variation | Click **+**, enter a name, choose a **Start from** template and confirm. Save your Blender project to retain it. |
-| Switch environments | Open the studio menu and select another studio. |
-| Discard studio edits | Click **Reset to** followed by the template name. This rebuilds the preview from that template and discards its custom adjustments. |
-| Delete a custom studio | Select it and click the trash icon. The three built-in studios are protected. |
-
-FATER uses the project's Cycles viewport denoising settings for rendered preview and render denoising settings for final Cycles renders. Check both the scene and view layer if render denoising is off. The UV layout is drawn separately.
+```text
+Presentation/
+  Suzanne_001/
+    Suzanne_Combined.png
+    Suzanne_Clay.png
+    Suzanne_Wireframe.png
+    render.log
+```
 
 ## Passes
 
-| Pass | What to look for |
+| Pass | What the image shows |
 | --- | --- |
-| Combined | The finished model with materials and studio lighting. |
-| Clay | Silhouette, proportions and surface transitions under neutral shading. |
-| Wireframe | Edge flow and polygon density over the shaded model. |
-| Viewport | Blender Workbench with the Basic Bright MatCap, random object colors and black outlines. Disable transparency to show the theme background. Toggle **Viewport grid and rig** to include those overlays. |
-| Color | Unlit Principled BSDF Base Color, including textures, in sRGB. A linked Color shader AOV takes priority. |
-| Metallic | Which parts of the material read as metal. |
-| Roughness | Changes in surface roughness across the model. |
-| Normal | Normal detail from the material, shown in color. |
-| UV | A 4096 × 4096 layout of the mesh's UVs, independent of camera framing. |
+| Combined | The model’s materials under studio lighting. |
+| Clay | A neutral surface for inspecting shapes and silhouettes. |
+| Wireframe | Mesh edges over the neutral surface. |
+| Viewport | Workbench with Basic Bright MatCap, random object colors and black outlines. **Viewport grid and rig** adds the grid and available deform bones. |
+| Color | Unlit Base Color, including linked textures, exported in sRGB. |
+| Metallic | The material’s metallic input as grayscale. |
+| Roughness | The roughness input as grayscale. |
+| Normal | The color input of a connected Normal Map node. Areas without a supported map use a neutral normal. |
+| UV | A 4096 × 4096 layout independent of camera resolution. Missing or unusable UVs get a box-projection preview. This does not unwrap the original mesh. |
 
-## Render quality
+| Color | Viewport |
+| :---: | :---: |
+| ![Unlit teal Base Color without studio highlights](docs/1.16.6/Color.png) | ![Workbench MatCap and outline with the grid switched off](docs/1.16.6/Viewport.png) |
 
-Choose **Render Override > Quality** for both stills and animations. Both modes preserve the scene resolution and the 4096 × 4096 UV sheet.
+For a complex shader, connect the desired data to a Shader AOV named **Color**, **Metallic**, **Roughness** or **Normal**. FATER checks linked matching AOVs before reading the first unmuted Principled BSDF. This is useful when a node group hides the input.
 
-- **Pixel Perfect** keeps the original sample settings. With denoising enabled, each material map gets its own denoised layer. GPU renders can still vary slightly between runs.
-- **Fast** (default) renders material maps separately so every Cycles layer can use the project’s denoising settings. Combined keeps the requested sample count. Clay uses up to 16 samples and the other technical layers use up to 8. Fine details may change.
+## Quality and devices
 
-Viewport uses Workbench anti-aliasing (8 samples in Fast and 32 in Pixel Perfect) instead of Cycles denoising. Workbench uses the graphics device even when Cycles runs on CPU.
+**Quality** applies to both stills and animations. Both modes keep the scene’s output resolution and percentage. Each Cycles layer can use the project’s denoising settings.
 
-Both modes use automatic thread count, automatic compositor precision and automatic viewport pixel size. FATER enables texture caching, automatic cache generation and persistent render data in the temporary scene. The compositor uses the GPU by default and respects the selected device mode. FATER rebuilds the temporary scene each frame, which limits reuse of persistent data across frames.
+| Setting | Fast (default) | Pixel Perfect |
+| --- | --- | --- |
+| Combined | Requested samples | Requested samples |
+| Clay | Up to 16 | Requested samples |
+| Wireframe and material maps | Up to 8 | Requested samples |
+| Viewport anti-aliasing | 8 samples | 32 samples |
 
-## Cycles tile size
+Use **Pixel Perfect** when fine edges or texture details need more samples. GPU results can vary slightly across repeated renders. The Viewport pass uses Workbench and the graphics device even when Cycles runs on CPU.
 
-Auto and Manual show a green message while using a tested output resolution. The button reads **Retest PC for best tile size** for known resolutions. Untested dimensions show a yellow warning after your first calibration. The check includes the scene percentage scale. Only matching render profiles reuse a calibrated tile size. Tests from versions before 1.16.1 lack resolution data. Run a new test once to enable the warning.
+Each action has a separate device menu. Changing **Current Frame Render Device** leaves **Animation Render Device** and **Video Encoding Render Device** unchanged.
 
-With **Auto** selected, click **Test PC for best tile size** to benchmark the current frame, quality, device and enabled Cycles passes. When comparing multiple sizes, FATER warms up first. Test images are temporary. The last successful result appears below the button and persists in Blender’s local extension data across restarts. Matching jobs use the tested size until you retest. Other configurations learn independently. Cancelling leaves the previous result intact.
-
-In **Render Override**, leave **Tile Size** on **Auto** to learn from normal still renders. The first comparable stills try up to three sizes, one per job. GPU candidates start at 1024 px for Fast and 512 px for Pixel Perfect. CPU candidates start at 512 px. Small frames need fewer trials. A trial can take longer than the previous render.
-
-FATER chooses the lowest median Cycles render time from the last five measurements per size. It keeps local timing history separate by device, resolution, quality, selected models, passes and render settings. Animations use the best available measurement or the starting size and keep it throughout the sequence. No extra frames are rendered. Check `render.log` for the selected size.
-
-Choose **Current scene** to follow the scene’s Cycles tile size. Choose **Manual** to reveal a second dropdown with fixed sizes from 128 to 4096 px. Smaller tiles can help when memory is limited. Tile size does not change resolution, samples, Workbench, UV or video encoding.
-
-## Device menus
-
-**Render Current Frame**, **Render Animation** and **Video from sequence** each save an independent choice in the scene. All three default to **Auto**.
-
-| Mode | Behavior |
+| Device | Behavior |
 | --- | --- |
-| Auto | Prefer a supported GPU, with CPU fallback. |
-| GPU | Use GPU acceleration without adding the CPU to Cycles. Fall back to CPU if unavailable. |
-| CPU | Use CPU rendering, compositing, UV drawing and software video encoding. |
-| GPU + CPU | Enable both devices in Cycles. The CPU prepares frames for hardware video encoding. |
-| Use current | Follow the scene's Cycles device selection, sampling, bounce limits, compositor and denoising settings. UV and video follow the scene's Cycles device. |
+| Auto | Tries compatible GPU acceleration first, with CPU fallback. |
+| GPU | Uses compatible GPUs without adding the CPU to Cycles. Software fallback remains available. |
+| CPU | Uses CPU Cycles, compositing, UV drawing and software video encoding. |
+| GPU + CPU | Combines supported Cycles devices. For video, the CPU prepares frames for hardware encoding. |
+| Use current | Follows the scene’s Cycles device, samples, bounce limits, compositor and denoising settings. UV and video follow the Cycles device choice. |
 
-FATER still uses Cycles and the selected studio for technical passes. **Use current** takes the scene sample count instead of the FATER override. Other accelerated render modes prefer OptiX, then CUDA, HIP, oneAPI or Metal. They request Vulkan on Windows and Linux. If the accelerated render worker fails, FATER retries once on CPU from the beginning.
+**Use current** takes the scene sample count instead of the FATER override. Fast’s technical sample caps still apply. Accelerated rendering prefers OptiX, then CUDA, HIP, oneAPI or Metal. FATER requests Vulkan on Windows and Linux. If the accelerated worker fails, FATER can retry the job from the beginning on CPU.
 
-GPU UV drawing uses a shader to rasterize edges. The CPU reads mesh data and writes the PNG. Hardware H.264 requires an FFmpeg executable on PATH or the Windows imageio-ffmpeg package installed under `%LOCALAPPDATA%/FATER/tools`. FATER tries NVENC, Quick Sync, AMF, VideoToolbox or Linux VAAPI, then falls back to Blender's software encoder. Frame preparation and file I/O still use the CPU. Check `render.log` and `video.log` for actual devices and retries.
+## Tile calibration
+
+Tile size controls how Cycles divides an image for rendering. It does not change image dimensions, UV export, Workbench or video encoding.
+
+| Auto after a test | Changed resolution | Current scene | Manual |
+| :---: | :---: | :---: | :---: |
+| ![Retest button and saved 1024 px result for Fast](docs/1.16.6/known.png) | ![Yellow warning for untested dimensions](docs/1.16.6/warning.png) | ![Current scene uses Blender’s tile setting](docs/1.16.6/current.png) | ![Manual mode with 512 px selected](docs/1.16.6/manual.png) |
+
+**For a quick still**, leave **Tile Size → Auto** alone. Comparable still jobs try up to three candidate sizes, one per job. FATER compares recent median render times. Animations keep one size through the sequence.
+
+**Before a long animation**, you can test the intended settings explicitly.
+
+1. Choose a representative frame. Set the final resolution, percentage, quality, samples and passes. Enable at least one Cycles pass.
+2. Set **Current Frame Render Device** to the device you intend to use for the animation. Calibration uses this menu.
+3. Select **Auto → Test PC for best tile size**. FATER warms up before comparing multiple candidates. It removes the temporary test images afterward.
+4. Read **Last test** beneath the button. The example measured 1024 px for Fast. Your result may differ. Cancelling leaves the previous successful calibration intact.
+
+A green confirmation and **Retest PC for best tile size** mean the effective resolution has been tested. A yellow warning means the dimensions changed to an untested size. The resolution check includes percentage scaling. A 3840 × 2160 scene at 50% outputs 1920 × 1080.
+
+The notice checks resolution only. Automatic reuse also requires a matching profile, including device, quality, samples, selected models and Cycles passes. Retest after changing those settings. Results persist locally across restarts. Tests before 1.16.1 did not store resolution.
+
+Choose **Current scene** to follow Blender’s Cycles tile size. **Manual** reveals a second selector from 128 to 4096 px. Smaller tiles can help when memory is limited.
+
+## Animation and video
+
+1. Set **Start**, **End**, **Step** and frame rate in Blender. For a short test, use frames 1–3 with step 1. Animate the model between frames 1 and 3.
+2. Select the passes, choose **Animation Render Device**, and click **Render Animation**. Each pass gets a numbered PNG sequence.
+3. After rendering, choose **Video Encoding Render Device** and click **Video from Sequence**. FATER uses the most recent sequence folder. **Shift-click** to select another job or a single pass folder.
+4. Click **Open Output**. Look inside each pass folder’s `_video` directory for a silent H.264 MP4. Keep the PNGs if you need transparency.
+
+| Frame 1 of 3 | Video export complete |
+| :---: | :---: |
+| ![Frame counter and progress during animation](docs/1.16.6/sequence.png) | ![Completed encoding with Open Output available](docs/1.16.6/encoded.png) |
+
+```text
+Suzanne_002/
+  Combined/
+    Suzanne_Combined_0001.png
+    Suzanne_Combined_0002.png
+    Suzanne_Combined_0003.png
+    _video/
+      Suzanne_Combined.mp4
+  Clay/
+  Wireframe/
+  render.log
+  video.log
+  .fater.json
+```
+
+The hidden `.fater.json` stores output size, pixel aspect and frame rate. Keep it with the sequence folder. Encoding uses each available image once, so a larger frame step shortens playback at the same frame rate.
+
+Hardware H.264 encoding requires a compatible FFmpeg executable on PATH or the Windows imageio-ffmpeg package under `%LOCALAPPDATA%/FATER/tools`. FATER can use NVENC, Quick Sync, AMF, VideoToolbox or Linux VAAPI. Blender’s software encoder is the fallback.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Unexpected objects appear | Turn off **All visible models** and explicitly select the intended geometry. Check that it is visible and enabled for rendering. |
-| The studio camera is missing | Assign a camera in the studio preview or reset the studio to its template. |
-| The UV image is empty | Open the mesh in the UV Editor and verify that it has an unwrapped UV map. |
-| No numbered PNGs found | Choose the numbered render folder or an individual pass folder. A current-frame render produces stills without sequence numbers. |
-| H.264 rejects the resolution | Set both output dimensions to even pixel counts after resolution scaling. |
+| FATER tab missing | Enable the add-on in Preferences. Move the pointer over a 3D Viewport and press **N**. |
+| Camera or selection error | Choose an active scene camera or clear **Scene camera on create / reset**. Select a visible renderable model in Object or Pose Mode. |
+| Extra objects appear | Clear **All visible models**, select the subject and check the studio preview again. |
+| Tile test disabled | Enable a Cycles pass such as Combined. Viewport and UV alone do not use Cycles tiles. |
+| Missing map detail | Check the Principled input or provide a linked Shader AOV with the matching pass name. |
+| No numbered PNGs found | Choose a **Render Animation** output folder. Single-frame stills lack frame numbers. |
+| H.264 rejects the image size | Use even output dimensions after percentage scaling, then render the sequence again. |
+| Render or encoding incomplete | Open `render.log` or `video.log` in the job directory. Check device selection, fallback messages and the last error. |
 
-[Back to FATER](README.md) · [Browse releases](https://github.com/Langos001/FATER/releases)
+[Return to the repository](README.md) · [Download FATER 1.16.6](https://github.com/Langos001/FATER/releases/tag/v1.16.6)

@@ -2,7 +2,7 @@
 
 Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing.
 
-**Blender 5.3+** · [Documentation](Documentation.md) · [Changelog](CHANGELOG.md) | [Changelog](CHANGELOG.md) | [All releases](https://github.com/Langos001/FATER/releases)
+**Blender 5.3+** · [Illustrated guide for 1.16.6](Documentation.md) · [Changelog](CHANGELOG.md) | [All releases](https://github.com/Langos001/FATER/releases)
 
 ## Quick start
 
