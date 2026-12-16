@@ -12,6 +12,15 @@ status = ''
 folder = None
 progress = None
 tile_tests = {}
+notice_state = {}
+
+def expire_notice():
+    refresh()
+
+def remember_resolution(data,result):
+    if result and result.get('resolution'):
+        width,height=result['resolution']
+        data.setdefault('resolutions',{})[f'{width}x{height}']=result['size']
 
 def test_path():
     if __package__.startswith('bl_ext.'):
@@ -21,7 +30,10 @@ def test_path():
 def load_tests():
     try:
         data=json.loads(test_path().read_text(encoding='utf8'))
-        return data if isinstance(data,dict) else {}
+        if not isinstance(data,dict):
+            return {}
+        remember_resolution(data,data.get('last'))
+        return data
     except (OSError,ValueError):
         return {}
 
@@ -29,7 +41,19 @@ def resolution_warning(layout,scene,last):
     tested=last.get('resolution') if last else None
     r=scene.render
     current=[max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y)]
-    if tested and tested!=current:
+    key=f'{current[0]}x{current[1]}'
+    known=tile_tests.get('resolutions',{}).get(key)
+    state=(scene.as_pointer(),key,scene.model_studio.tile_mode,known)
+    if notice_state.get('state')!=state:
+        notice_state.update(state=state,until=monotonic()+5)
+        if bpy.app.timers.is_registered(expire_notice):
+            bpy.app.timers.unregister(expire_notice)
+        if known:
+            bpy.app.timers.register(expire_notice,first_interval=5.0)
+    if known:
+        if monotonic()<notice_state['until']:
+            flame.tile_notice(layout)
+    elif tested and tested!=current:
         layout.label_multiline(text="Resolution changed, test tile size for new resolution!",
                                translate=False,icon_value=flame.frames['resolution_warning'].icon_id)
 
@@ -40,11 +64,13 @@ def save_test(base):
     path.parent.mkdir(parents=True,exist_ok=True)
     data=load_tests()
     data[result['profile']]=result['size']
+    remember_resolution(data,result)
     data['last']=result
     with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False) as stream:
         json.dump(data,stream)
     os.replace(stream.name,path)
     tile_tests=data
+    notice_state.clear()
     return f"Best tile: {result['size']} px"
 
 class RenderProgress:
@@ -528,6 +554,8 @@ class STUDIO_PT_panel(bpy.types.Panel):
         tiles=override.column(align=True)
         tiles.label(text='Tile Size')
         tiles.prop(p,'tile_mode',text='')
+        if p.tile_mode=='SCENE':
+            notice_state.clear()
         if p.tile_mode=='AUTO':
             test=tiles.row(align=True)
             test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
@@ -590,6 +618,9 @@ def register():
     bpy.types.Scene.model_studio=PointerProperty(type=StudioSettings)
 
 def unregister():
+    notice_state.clear()
+    if bpy.app.timers.is_registered(expire_notice):
+        bpy.app.timers.unregister(expire_notice)
     flame.unregister()
     if job:
         progress.cancelled=True

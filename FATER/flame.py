@@ -6,6 +6,7 @@ import zlib
 from time import monotonic
 
 frames = None
+notices={}
 COUNT = 30
 FPS = 15
 
@@ -23,6 +24,12 @@ def register():
     icon=frames.new('resolution_warning')
     icon.icon_size=(32,32)
     icon.icon_pixels_float=warning.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
+    check=np.zeros_like(warning)
+    check[x*x+(y-.5)**2<.42**2]=(0,1,.18,1)
+    check[(x>-.24)&(x<.26)&(abs(y-.32-abs(x+.08))<.055)]=(.02,.08,.04,1)
+    icon=frames.new('tile_ok')
+    icon.icon_size=(32,32)
+    icon.icon_pixels_float=check.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
     for key,count in (('photo',1),('sequence',3)):
         pixels=np.zeros((96,96,4),dtype=np.float32)
         for i in range(count):
@@ -105,11 +112,30 @@ def finished(layout,elapsed=None):
         timing.alignment='CENTER'
         timing.label(text=f"Took: {elapsed:.3f} sec",translate=False)
 
+def tile_notice(layout):
+    import blf
+    region=bpy.context.region
+    scale=bpy.context.preferences.system.ui_scale
+    width=max(72*scale,region.width-92*scale)
+    lines=['']
+    for word in "Best tile size already known for this resolution.".split():
+        line=(lines[-1]+' '+word).strip()
+        if lines[-1] and blf.dimensions(0,line)[0]>width:
+            lines.append(word)
+        else:
+            lines[-1]=line
+    notices[region.as_pointer()]=len(lines)
+    for i,line in enumerate(lines):
+        if i:
+            layout.label(text=line,translate=False,icon='BLANK1')
+        else:
+            layout.label(text=line,translate=False,icon_value=frames['tile_ok'].icon_id)
+
 def tint():
     region=bpy.context.region
-    if region.as_pointer() not in pending:
+    pointer=region.as_pointer()
+    if pointer not in pending and pointer not in notices:
         return
-    pending.discard(region.as_pointer())
     import gpu
     import numpy as np
     from gpu_extras.presets import draw_texture_2d
@@ -121,6 +147,34 @@ def tint():
         buf=fb.read_color(x,y,width,height,4,0,'UBYTE')
         return np.frombuffer(buf,np.uint8).reshape(height,width,4).copy()
     scale=bpy.context.preferences.system.ui_scale
+    if pointer in notices:
+        count=notices.pop(pointer)
+        # Locate the green check and tint only its adjacent text rows.
+        strip=read(0,0,min(w,round(90*scale)),h)
+        red,green,blue=strip[:,:,:3].transpose(2,0,1)
+        ys,xs=np.where((red<12)&(green>245)&(blue>32)&(blue<150))
+        if len(xs)>12 and np.ptp(ys)<22*scale:
+            left=int(xs.max()+3*scale)
+            right=min(w-round(24*scale),left+round(340*scale))
+            top=min(h,int(np.median(ys)+9*scale))
+            if right>left:
+                for line in range(count):
+                    bottom=max(0,top-round(19*scale))
+                    if bottom>=top:
+                        break
+                    pixels=read(left,bottom,right-left,top-bottom).astype(np.float32)/255
+                    bg=pixels[:,0:1,:3].copy()
+                    ink=np.max(abs(pixels[:,:,:3]-bg),axis=2,keepdims=True)
+                    if ink.max()<.15 or np.any(ink[0]>.2) or np.any(ink[-1]>.2):
+                        break
+                    pixels[:,:,:3]=bg+ink/ink.max()*(np.array([.22,.93,.48])-bg)
+                    buf=gpu.types.Buffer('FLOAT',pixels.size,pixels.ravel())
+                    texture=gpu.types.GPUTexture((right-left,top-bottom),format='RGBA32F',data=buf)
+                    draw_texture_2d(texture,(left,bottom),right-left,top-bottom)
+                    top=bottom
+    if pointer not in pending:
+        return
+    pending.discard(pointer)
     start=max(0,w//2-round(150*scale))
     strip=read(start,0,w//2-start,h)
     r,g,b=strip[:,:,:3].transpose(2,0,1)
@@ -157,6 +211,7 @@ def unregister():
         bpy.types.SpaceView3D.draw_handler_remove(handler,'UI')
         handler=None
     pending.clear()
+    notices.clear()
     if frames is not None:
         bpy.utils.previews.remove(frames)
         frames=None
