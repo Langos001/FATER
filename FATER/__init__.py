@@ -123,9 +123,9 @@ class StudioSettings(bpy.types.PropertyGroup):
     video_device: EnumProperty(name="Video Encoding Render Device",items=DEVICE_MODES,default='AUTO')
     active_studio: StringProperty(default="Studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
-    camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
-    visible: BoolProperty(name="All visible models", description="Ignore selection and include all visible meshes, curves and text")
-    quality: EnumProperty(name="Render Quality",default='PERFECT',items=[
+    camera: BoolProperty(name="Use scene camera",default=True,description="Otherwise fit a three-quarter view automatically")
+    visible: BoolProperty(name="All visible models",default=True,description="Ignore selection and include all visible meshes, curves and text")
+    quality: EnumProperty(name="Render Quality",default='FAST',items=[
         ('PERFECT','Pixel Perfect','Full samples and separate material layers when denoising is enabled. Slower'),
         ('FAST','Fast','Use separate layers, 512 px tiles and fewer technical samples. Fine details may change'),
     ])
