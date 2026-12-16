@@ -127,7 +127,7 @@ class StudioSettings(bpy.types.PropertyGroup):
     visible: BoolProperty(name="All visible models", description="Ignore selection and include all visible meshes, curves and text")
     quality: EnumProperty(name="Render Quality",default='PERFECT',items=[
         ('PERFECT','Pixel Perfect','Full samples and separate material layers when denoising is enabled. Slower'),
-        ('FAST','Fast','Share material passes and limit technical samples. Fine details may change'),
+        ('FAST','Fast','Use separate layers, 512 px tiles and fewer technical samples. Fine details may change'),
     ])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
     alpha: BoolProperty(name="Transparent background",default=True)

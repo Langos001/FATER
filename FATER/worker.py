@@ -192,6 +192,20 @@ def run():
     source_layer=src.view_layers[cfg['layer']].cycles
     enabled=s.cycles.use_denoising and source_layer.use_denoising
     fast=cfg.get('quality')=='FAST'
+    if fast:
+        # Device selection above also covers explicit CPU jobs and driver retries.
+        r.compositor_precision='AUTO'
+        r.threads_mode='AUTO'
+        s.cycles.use_auto_tile=True
+        s.cycles.tile_size=512
+        r.use_texture_cache=True
+        r.use_auto_generate_texture_cache=True
+        r.use_persistent_data=True
+        r.preview_pixel_size='AUTO'
+        print('Fast settings: compositor',r.compositor_device,r.compositor_precision,
+              'threads',r.threads_mode,r.threads,'tile',s.cycles.tile_size,
+              'texture cache',r.use_texture_cache,'auto generate',r.use_auto_generate_texture_cache,
+              'persistent',r.use_persistent_data,'viewport',r.preview_pixel_size,flush=True)
     print('FATER quality', 'Fast' if fast else 'Pixel Perfect',flush=True)
     print('Project render denoising',enabled,s.cycles.denoiser,s.cycles.denoising_quality,
           s.cycles.denoising_prefilter,s.cycles.denoising_input_passes,s.cycles.denoising_use_gpu,flush=True)
@@ -199,7 +213,7 @@ def run():
     win.view_layer.update()
     groups={}
     maps=[k for k in keys if k in ('Color','Normal','Metallic','Roughness')]
-    native=maps if enabled and not fast else []
+    native=maps if enabled or fast else []
     shared=maps if not native else []
     for k in ('Surface','Clay','Wireframe','Viewport',*native):
         if (k=='Surface' and ('Combined' in keys or shared)) or k in keys:
@@ -269,7 +283,7 @@ def run():
         for other in groups.values():
             if other!=col:
                 l.layer_collection.children[other.name].exclude=True
-        if fast and k in ('Clay','Wireframe','Viewport'):
+        if fast and k!='Surface':
             l.samples=min(s.cycles.samples,16 if k=='Clay' else 8)
         if k=='Surface':
             for key in shared:

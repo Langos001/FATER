@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.13.1](https://github.com/Langos001/FATER/releases/tag/v1.13.1)
+
+Restored separate material layers in Fast mode so each can use denoising. Added 512 px tiles, texture cache generation and persistent render data. Clay uses up to 16 samples and other technical layers up to 8.
+
 ### [1.13.0](https://github.com/Langos001/FATER/releases/tag/v1.13.0)
 
 Introduced Pixel Perfect and Fast quality modes. This first Fast implementation shared material AOVs and capped technical samples.
