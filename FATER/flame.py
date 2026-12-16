@@ -80,7 +80,7 @@ def draw(layout,progress):
 handler=None
 pending=set()
 
-def finished(layout):
+def finished(layout,elapsed=None):
     if frames:
         chair=layout.row()
         chair.alignment='CENTER'
@@ -94,6 +94,10 @@ def finished(layout):
     title=row.column()
     title.ui_units_x=9
     title.label_markdown(text='# PROCESS FINISHED',translate=False)
+    if elapsed is not None:
+        timing=layout.row()
+        timing.alignment='CENTER'
+        timing.label(text=f"Took: {elapsed:.3f} sec",translate=False)
 
 def tint():
     region=bpy.context.region

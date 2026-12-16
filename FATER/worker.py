@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import sys,json,bpy,shutil
 from pathlib import Path
+from time import monotonic
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).parent))
 from uv import export_uv
@@ -357,3 +358,5 @@ for number,frame in enumerate(frames,1):
         win.scene=src
         win.view_layer=src.view_layers[cfg['layer']]
         D.batch_remove(ids=list(generated_ids()-original))
+
+(base/'finished.time').write_text(str(monotonic()))

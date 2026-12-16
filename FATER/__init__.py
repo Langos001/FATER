@@ -14,7 +14,9 @@ progress = None
 
 class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
-    def __init__(self,keys=passes):
+    def __init__(self,keys=passes,started=None):
+        self.started=monotonic() if started is None else started
+        self.elapsed=None
         self.surface=next((k for k in keys if k in ('Combined','Color','Metallic','Roughness','Normal')),'Combined')
         self.active_pass='UV' if 'UV' in keys else keys[0]
         self.cycle_started=monotonic()
@@ -198,6 +200,12 @@ def poll_job():
     elif not progress.movies and (proc.returncode or sum(1 for _ in folder.rglob('*.png'))!=n):
         status="Incomplete • see render.log"
     else:
+        # Workers timestamp the last output so UI polling delay is excluded.
+        try:
+            finished=float((Path(tmp.name)/'finished.time').read_text())
+        except (OSError,ValueError):
+            finished=monotonic()
+        progress.elapsed=finished-progress.started
         progress.percent=100
         status=''
         if not bpy.app.background and not bpy.app.timers.is_registered(rock_chair):
@@ -238,6 +246,7 @@ class STUDIO_OT_render(bpy.types.Operator):
         if job or context.mode not in {'OBJECT','POSE'}:
             self.report({'ERROR'},"Finish the current job and switch to Object or Pose mode")
             return {'CANCELLED'}
+        started=monotonic()
         s=owner(context.scene)
         stage=current(context.scene)
         p=s.model_studio
@@ -280,7 +289,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             proc=launch_render(base)
             count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
             job=(proc,tmp,len(keys)*count)
-            progress=RenderProgress(keys)
+            progress=RenderProgress(keys,started)
             status="Preparing studio…"
             bpy.app.timers.register(poll_job,persistent=True)
             refresh()
@@ -315,6 +324,7 @@ class STUDIO_OT_video(bpy.types.Operator):
         global folder,progress,job,status
         if job:
             return {'CANCELLED'}
+        started=monotonic()
         tmp=tempfile.TemporaryDirectory(prefix='fater_video_')
         try:
             root=Path(bpy.path.abspath(self.directory)).resolve() if self.directory else folder
@@ -357,7 +367,7 @@ class STUDIO_OT_video(bpy.types.Operator):
                 proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             folder=root
             job=(proc,tmp,len(items))
-            progress=RenderProgress([items[0]['key']])
+            progress=RenderProgress([items[0]['key']],started)
             progress.movies=[Path(item['dest']) for item in items]
             progress.label=status='Preparing video…'
             bpy.app.timers.register(poll_job,persistent=True)
@@ -438,7 +448,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
             bar.scale_y=1.2
             bar.progress(factor=progress.percent/100,type='BAR',text=f"{int(progress.percent)}%")
         elif progress and progress.percent==100:
-            flame.finished(l)
+            flame.finished(l,progress.elapsed)
         if status:
             l.label(text=status,icon='TIME' if job else 'INFO')
         if not job:

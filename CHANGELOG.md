@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.12.4](https://github.com/Langos001/FATER/releases/tag/v1.12.4)
+
+Added elapsed time in seconds to the completion panel for stills, animations and video. Timing includes preparation and ends when output finishes.
+
 ### [1.12.3](https://github.com/Langos001/FATER/releases/tag/v1.12.3)
 
 Cached identical UV layouts across animation frames, sped up transparent UV pixel processing and skipped unnecessary rig evaluation.

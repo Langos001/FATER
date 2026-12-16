@@ -3,6 +3,7 @@
 import bpy, json, sys, tempfile, shutil, subprocess
 from fractions import Fraction
 from pathlib import Path
+from time import monotonic
 
 cfg=json.loads(Path(sys.argv[-1]).read_text(encoding="utf8"))
 window=bpy.context.window
@@ -121,4 +122,6 @@ for item in cfg['items']:
     done+=len(files)
     window.scene=bpy.data.scenes[0]
     bpy.data.scenes.remove(s)
+
+Path(sys.argv[-1]).with_name('finished.time').write_text(str(monotonic()))
 
