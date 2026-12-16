@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.13.0](https://github.com/Langos001/FATER/releases/tag/v1.13.0)
+
+Introduced Pixel Perfect and Fast quality modes. This first Fast implementation shared material AOVs and capped technical samples.
+
 ### [1.12.4](https://github.com/Langos001/FATER/releases/tag/v1.12.4)
 
 Added elapsed time in seconds to the completion panel for stills, animations and video. Timing includes preparation and ends when output finishes.

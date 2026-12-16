@@ -191,15 +191,18 @@ def run():
         print('Using studio',existing.name,cam.data.lens,[o.name for o in existing.objects if o.type=='LIGHT'],flush=True)
     source_layer=src.view_layers[cfg['layer']].cycles
     enabled=s.cycles.use_denoising and source_layer.use_denoising
+    fast=cfg.get('quality')=='FAST'
+    print('FATER quality', 'Fast' if fast else 'Pixel Perfect',flush=True)
     print('Project render denoising',enabled,s.cycles.denoiser,s.cycles.denoising_quality,
           s.cycles.denoising_prefilter,s.cycles.denoising_input_passes,s.cycles.denoising_use_gpu,flush=True)
     win.scene=s
     win.view_layer.update()
     groups={}
     maps=[k for k in keys if k in ('Color','Normal','Metallic','Roughness')]
-    native=maps if enabled else []
+    native=maps if enabled and not fast else []
+    shared=maps if not native else []
     for k in ('Surface','Clay','Wireframe','Viewport',*native):
-        if (k=='Surface' and ('Combined' in keys or (maps and not enabled))) or k in keys:
+        if (k=='Surface' and ('Combined' in keys or shared)) or k in keys:
             groups[k]=D.collections.new('Studio '+k)
             root.children.link(groups[k])
     if existing:
@@ -266,8 +269,10 @@ def run():
         for other in groups.values():
             if other!=col:
                 l.layer_collection.children[other.name].exclude=True
-        if k=='Surface' and not enabled:
-            for key in maps:
+        if fast and k in ('Clay','Wireframe','Viewport'):
+            l.samples=min(s.cycles.samples,16 if k=='Clay' else 8)
+        if k=='Surface':
+            for key in shared:
                 a=l.aovs.add()
                 a.name='Studio'+key
                 a.type='COLOR'
@@ -301,8 +306,8 @@ def run():
                 item.format.color_management='OVERRIDE'
                 item.format.view_settings.view_transform='Standard' if k=='Color' else 'Raw'
             link(node.outputs['Image'],f.inputs[label])
-        if k=='Surface' and not enabled:
-            for key in maps:
+        if k=='Surface':
+            for key in shared:
                 i=f.file_output_items.new('RGBA',key)
                 i.override_node_format=True
                 fmt(i.format)

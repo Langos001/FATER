@@ -125,6 +125,10 @@ class StudioSettings(bpy.types.PropertyGroup):
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
     visible: BoolProperty(name="All visible models", description="Ignore selection and include all visible meshes, curves and text")
+    quality: EnumProperty(name="Render Quality",default='PERFECT',items=[
+        ('PERFECT','Pixel Perfect','Full samples and separate material layers when denoising is enabled. Slower'),
+        ('FAST','Fast','Share material passes and limit technical samples. Fine details may change'),
+    ])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
     alpha: BoolProperty(name="Transparent background",default=True)
     grid: BoolProperty(name="Viewport grid and rig",default=True)
@@ -281,7 +285,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             if self.animation:
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
-                     camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
+                     camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
@@ -416,6 +420,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
             b.prop(p,'grid')
         section("Background",'WORLD').prop(p,'alpha')
         override=section("Render Override",'OPTIONS')
+        override.prop(p,'quality',text='Quality')
         override.prop(p,'samples')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
