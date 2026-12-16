@@ -214,7 +214,7 @@ def run():
     maps=[k for k in keys if k in ('Color','Normal','Metallic','Roughness')]
     native=maps if enabled or fast else []
     shared=maps if not native else []
-    for k in ('Surface','Clay','Wireframe','Viewport',*native):
+    for k in ('Surface','Clay','Wireframe',*native):
         if (k=='Surface' and ('Combined' in keys or shared)) or k in keys:
             groups[k]=D.collections.new('Studio '+k)
             root.children.link(groups[k])
@@ -271,9 +271,11 @@ def run():
                 w.use_boundary=True
                 w.material_offset=1
                 w.thickness=span*.0016
-    if 'Viewport' in groups:
-        from viewport import build_viewport
-        build_viewport(groups['Viewport'],meshes,cam,bones if cfg['grid'] else [],center,span,r.resolution_x,r.resolution_y,cfg['grid'])
+    if 'Viewport' in keys:
+        from viewport import render_viewport
+        render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))
+    if not groups:
+        return
     layers={}
     for k,col in groups.items():
         l=s.view_layers.new(k) if layers else s.view_layers[0]
@@ -334,7 +336,7 @@ def run():
     print('MPS layers: '+','.join(layers),flush=True)
     bpy.ops.render.render(scene=s.name)
     for key in keys:
-        if key!='UV':
+        if key not in ('UV','Viewport'):
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
 
 if animation:

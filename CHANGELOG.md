@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.14.0](https://github.com/Langos001/FATER/releases/tag/v1.14.0)
+
+Switched the Viewport pass to Blender Workbench with Basic Bright MatCap, random object colors and black outlines. Kept optional grid, rig and transparency controls.
+
 ### [1.13.3](https://github.com/Langos001/FATER/releases/tag/v1.13.3)
 
 Applied 512 px tiles, automatic texture caching and persistent render data to Pixel Perfect while retaining full sample counts.

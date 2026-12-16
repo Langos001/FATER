@@ -74,6 +74,10 @@ class RenderProgress:
         elif line.startswith('MPS layers: '):
             self.layers=line.split(': ',1)[1].split(',')
             self.step(5)
+        elif line.startswith('MPS viewport'):
+            self.active_pass='Viewport'
+            self.label='Rendering Viewport'
+            self.step(4)
         elif line.startswith('MPS UV'):
             self.active_pass='UV'
             self.label='Drawing UV layout'
@@ -286,6 +290,8 @@ class STUDIO_OT_render(bpy.types.Operator):
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
+            if 'Viewport' in keys:
+                cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
