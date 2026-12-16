@@ -116,9 +116,9 @@ def device_settings(scene,mode):
                 use_gpu=mode!='CPU' and (mode!='CURRENT' or scene.cycles.device=='GPU'))
 
 class StudioSettings(bpy.types.PropertyGroup):
-    still_device: EnumProperty(name="Current frame device",items=DEVICE_MODES,default='AUTO')
-    animation_device: EnumProperty(name="Animation device",items=DEVICE_MODES,default='AUTO')
-    video_device: EnumProperty(name="Video device",items=DEVICE_MODES,default='AUTO')
+    still_device: EnumProperty(name="Current Frame Render Device",items=DEVICE_MODES,default='AUTO')
+    animation_device: EnumProperty(name="Animation Render Device",items=DEVICE_MODES,default='AUTO')
+    video_device: EnumProperty(name="Video Encoding Render Device",items=DEVICE_MODES,default='AUTO')
     active_studio: StringProperty(default="Studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
@@ -413,12 +413,12 @@ class STUDIO_PT_panel(bpy.types.Panel):
             output.label(text="Presentation • "+("Project folder" if bpy.data.filepath else "Home folder"))
         def device_action(operator,label,icon,prop,title,enabled=True):
             group=l.column(align=True)
+            group.label(text=title)
+            group.prop(p,prop,text='')
             button=group.row()
             button.enabled=enabled
             button.scale_y=1.4
             op=button.operator(operator,text=label,icon_value=flame.frames[icon].icon_id)
-            group.label(text=title)
-            group.prop(p,prop,text='')
             return op
 
         if job:
@@ -428,9 +428,9 @@ class STUDIO_PT_panel(bpy.types.Panel):
         else:
             enabled=any(getattr(p,k.lower()) for k in passes)
             device_action('modelstudio.render','Render Current Frame','photo',
-                          'still_device','Current Frame Device',enabled).animation=False
+                          'still_device','Current Frame Render Device',enabled).animation=False
             device_action('modelstudio.render','Render Animation','sequence',
-                          'animation_device','Animation Device',enabled).animation=True
+                          'animation_device','Animation Render Device',enabled).animation=True
         if job and progress:
             if not progress.cancelled and not progress.quiet:
                 flame.draw(l,progress)
@@ -443,7 +443,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
             l.label(text=status,icon='TIME' if job else 'INFO')
         if not job:
             device_action('modelstudio.video','Video from Sequence','filmstrip',
-                          'video_device','Video Encoding Device')
+                          'video_device','Video Encoding Render Device')
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 

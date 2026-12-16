@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.12.2](https://github.com/Langos001/FATER/releases/tag/v1.12.2)
+
+Moved device selectors above their action buttons and clarified which render each selector controls.
+
 ### [1.12.1](https://github.com/Langos001/FATER/releases/tag/v1.12.1)
 
 Added full-width device selectors with individual labels below the action buttons.
