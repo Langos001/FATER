@@ -169,6 +169,10 @@ def select_tile(s,enabled):
              width,height,cfg.get('quality'),s.cycles.samples,enabled,s.cycles.denoiser,
              passes,cfg['scene'],cfg['studio'],sorted(cfg['models']),cfg['camera'],cfg['alpha'])
     tile_history=TileHistory(cfg.get('tile_history'),profile,candidates(width,height,bool(backend),cfg.get('quality')=='FAST'))
+    tested=cfg.get('tested_tiles',{}).get(tile_history.key)
+    if tested in tile_history.sizes and not cfg.get('calibrate'):
+        print('Calibrated tile',tested,flush=True)
+        return tested
     size=tile_history.choose(animation)
     print('Auto tile',size,'prior seconds',tile_history.times,flush=True)
     return size
@@ -361,6 +365,34 @@ def run():
                 link(node.outputs['Studio'+key],a.inputs[0])
                 link(node.outputs['Alpha'],a.inputs[1])
                 link(a.outputs[0],f.inputs[key])
+    if cfg.get('calibrate'):
+        times={}
+        sizes=tile_history.sizes
+        # Initialize kernels and the compositor before comparing tile sizes.
+        if len(sizes)>1:
+            print('MPS warmup',flush=True)
+            samples=s.cycles.samples
+            limits=[layer.samples for layer in layers.values()]
+            s.cycles.samples=1
+            for layer in layers.values():
+                layer.samples=1
+            if 'FINISHED' not in bpy.ops.render.render(scene=s.name):
+                raise RuntimeError('Tile warm-up cancelled')
+            s.cycles.samples=samples
+            for layer,limit in zip(layers.values(),limits):
+                layer.samples=limit
+        for index,size in enumerate(sizes,1):
+            s.cycles.tile_size=size
+            print('MPS tile',index,len(sizes),size,flush=True)
+            print('MPS layers: '+','.join(layers),flush=True)
+            start=monotonic()
+            if 'FINISHED' not in bpy.ops.render.render(scene=s.name):
+                raise RuntimeError('Tile test cancelled')
+            times[size]=monotonic()-start
+        result=dict(profile=tile_history.key,size=min(times,key=times.get),times=times,
+                    quality='Fast' if fast else 'Pixel Perfect')
+        (base/'result.json').write_text(json.dumps(result))
+        return
     print('MPS layers: '+','.join(layers),flush=True)
     start=monotonic()
     bpy.ops.render.render(scene=s.name)
@@ -410,5 +442,5 @@ for number,frame in enumerate(frames,1):
         D.batch_remove(ids=list(generated_ids()-original))
 
 (base/'finished.time').write_text(str(monotonic()))
-if tile_history and not animation and '--fater-cpu' not in sys.argv:
+if tile_history and not cfg.get('calibrate') and not animation and '--fater-cpu' not in sys.argv:
     tile_history.record(job_tile,cycles_seconds)

@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.16.0](https://github.com/Langos001/FATER/releases/tag/v1.16.0)
+
+Added Test PC for best tile size under Auto. The test warms up Cycles, compares candidate sizes and saves the winner locally. Cancelling preserves the previous result.
+
 ### [1.15.1](https://github.com/Langos001/FATER/releases/tag/v1.15.1)
 
 Organized Tile Size into Auto, Current scene and Manual. Manual reveals a separate pixel-size selector. Existing fixed sizes carry over.

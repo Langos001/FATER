@@ -11,6 +11,33 @@ job = None
 status = ''
 folder = None
 progress = None
+tile_tests = {}
+
+def test_path():
+    if __package__.startswith('bl_ext.'):
+        return Path(bpy.utils.extension_path_user(__package__))/'tile_tests.json'
+    return Path(bpy.utils.user_resource('CONFIG'))/'FATER'/'tile_tests.json'
+
+def load_tests():
+    try:
+        data=json.loads(test_path().read_text(encoding='utf8'))
+        return data if isinstance(data,dict) else {}
+    except (OSError,ValueError):
+        return {}
+
+def save_test(base):
+    global tile_tests
+    result=json.loads((base/'result.json').read_text())
+    path=test_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    data=load_tests()
+    data[result['profile']]=result['size']
+    data['last']=result
+    with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False) as stream:
+        json.dump(data,stream)
+    os.replace(stream.name,path)
+    tile_tests=data
+    return f"Best tile: {result['size']} px"
 
 class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
@@ -62,6 +89,14 @@ class RenderProgress:
             self.label='Encoding '+key
             if self.active_pass!=key:
                 self.active_pass=key
+        elif line.startswith('MPS warmup'):
+            self.label='Warming up tile test…'
+        elif line.startswith('MPS tile '):
+            self.ordinal,self.total,size=map(int,line.split()[2:])
+            self.prefix=f'Test {self.ordinal}/{self.total} • {size} px • '
+            self.label='Testing tiles'
+            self.index=-1
+            self.step(0)
         elif line.startswith('MPS frame '):
             self.ordinal,self.total,frame=map(int,line.split()[2:])
             self.prefix=f'{self.ordinal}/{self.total} • '
@@ -89,7 +124,7 @@ class RenderProgress:
                 self.active_pass=self.surface if name=='Surface' else name
                 self.label='Rendering '+self.active_pass
                 self.advance(0)
-        elif 'Saved:' in line and 'result_' in line:
+        elif 'Saved:' in line and 'result_' in line and self.layers:
             self.step(97)
             self.label='Saving images'
         elif self.index>=0:
@@ -193,7 +228,8 @@ def launch_render(base, cpu=False):
     if cpu:
         cmd.append('--fater-cpu')
     cmd.append(str(base))
-    with (folder/'render.log').open('ab') as log:
+    log_dir=base if (base/'testing').exists() else folder
+    with (log_dir/'render.log').open('ab') as log:
         if cpu:
             log.write(b'\nFATER retry on CPU after worker failure\n')
             log.flush()
@@ -205,13 +241,23 @@ def poll_job():
         return
     proc,tmp,n=job
     if proc.poll() is None:
-        progress.read(folder/('video.log' if progress.movies else 'render.log'))
+        progress.read((Path(tmp.name) if n==-1 else folder)/('video.log' if progress.movies else 'render.log'))
         progress.quiet=monotonic()-progress.last_update>60
         status='Waiting for render update…' if progress.quiet else progress.prefix+progress.label
         refresh()
         return .5 if progress.quiet else 1/flame.FPS
     if progress.cancelled:
         status="Render cancelled"
+    elif n==-1:
+        if proc.returncode:
+            status='Tile test failed. Previous result retained.'
+        else:
+            try:
+                status=save_test(Path(tmp.name))
+                progress.elapsed=monotonic()-progress.started
+                progress.percent=100
+            except (OSError,ValueError,KeyError):
+                status='Could not save tile test. Previous result retained.'
     elif proc.returncode and not progress.movies and '--fater-cpu' not in proc.args and not (Path(tmp.name)/'cpu').exists():
         # A driver crash can terminate Blender before Python can catch it.
         try:
@@ -263,10 +309,13 @@ from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
 class STUDIO_OT_render(bpy.types.Operator):
     bl_idname="modelstudio.render"
     bl_label="Render Current Frame"
+    calibrate: BoolProperty(default=False,options={'SKIP_SAVE','HIDDEN'})
     animation: BoolProperty(default=False,options={'SKIP_SAVE','HIDDEN'})
 
     @classmethod
     def description(cls,context,properties):
+        if properties.calibrate:
+            return "Time up to three tile sizes using the current frame device, quality and Cycles passes. Save the fastest size for matching jobs"
         if properties.animation:
             s=owner(context.scene)
             return f"Render frames {s.frame_start}–{s.frame_end}, step {s.frame_step}, as a PNG sequence for each selected pass"
@@ -282,6 +331,11 @@ class STUDIO_OT_render(bpy.types.Operator):
         stage=current(context.scene)
         p=s.model_studio
         keys=[k for k in passes if getattr(p,k.lower())]
+        if self.calibrate:
+            keys=[key for key in keys if key not in ('UV','Viewport')]
+            if not keys:
+                self.report({'ERROR'},'Enable at least one Cycles pass')
+                return {'CANCELLED'}
         layer=context.view_layer.name
         if context.scene!=s:
             models=[s.objects[n] for n in names(stage) if n in s.objects]
@@ -298,17 +352,21 @@ class STUDIO_OT_render(bpy.types.Operator):
             root=Path(bpy.data.filepath).parent if bpy.data.filepath else Path.home()
             dest=Path(bpy.path.abspath(p.path)) if p.path else root/'Presentation'
             name=bpy.path.clean_name(Path(bpy.data.filepath).stem or models[0].name)[:64] or 'Model'
-            dest.mkdir(parents=True,exist_ok=True)
-            for i in range(1,10000):
-                out=dest/f"{name}_{i:03}"
-                try:
-                    out.mkdir()
-                    break
-                except FileExistsError:
-                    continue
-            else:
-                raise RuntimeError("Choose another output folder")
             base=Path(tmp.name)
+            if self.calibrate:
+                out=base
+                (base/'testing').touch()
+            else:
+                dest.mkdir(parents=True,exist_ok=True)
+                for i in range(1,10000):
+                    out=dest/f"{name}_{i:03}"
+                    try:
+                        out.mkdir()
+                        break
+                    except FileExistsError:
+                        continue
+                else:
+                    raise RuntimeError("Choose another output folder")
             if self.animation:
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
@@ -316,17 +374,20 @@ class STUDIO_OT_render(bpy.types.Operator):
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
-            cfg['tile_size']=p.tile_pixels if p.tile_mode=='MANUAL' else p.tile_mode
+            cfg['calibrate']=self.calibrate
+            cfg['tested_tiles']=tile_tests
+            cfg['tile_size']='AUTO' if self.calibrate else (p.tile_pixels if p.tile_mode=='MANUAL' else p.tile_mode)
             if p.tile_mode=='AUTO' and __package__.startswith('bl_ext.'):
                 directory=bpy.utils.extension_path_user(__package__)
                 if directory:
                     cfg['tile_history']=str(Path(directory)/'tile_times.json')
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
-            folder=out
+            if not self.calibrate:
+                folder=out
             proc=launch_render(base)
             count=len(range(s.frame_start,s.frame_end+1,s.frame_step)) if self.animation else 1
-            job=(proc,tmp,len(keys)*count)
+            job=(proc,tmp,-1 if self.calibrate else len(keys)*count)
             progress=RenderProgress(keys,started)
             status="Preparing studio…"
             bpy.app.timers.register(poll_job,persistent=True)
@@ -459,7 +520,14 @@ class STUDIO_PT_panel(bpy.types.Panel):
         tiles=override.column(align=True)
         tiles.label(text='Tile Size')
         tiles.prop(p,'tile_mode',text='')
-        if p.tile_mode=='MANUAL':
+        if p.tile_mode=='AUTO':
+            test=tiles.row(align=True)
+            test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
+            test.operator('modelstudio.render',text='Test PC for best tile size').calibrate=True
+            last=tile_tests.get('last')
+            if last:
+                tiles.label(text=f"Last test: {last['size']} px ({last['quality']})")
+        elif p.tile_mode=='MANUAL':
             tiles.prop(p,'tile_pixels',text='')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
@@ -503,6 +571,8 @@ class STUDIO_PT_panel(bpy.types.Panel):
 
 classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
+    global tile_tests
+    tile_tests=load_tests()
     flame.register()
     for c in classes:
         bpy.utils.register_class(c)
