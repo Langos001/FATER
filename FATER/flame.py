@@ -17,6 +17,12 @@ def register():
     frames = bpy.utils.previews.new()
     y,x = (np.indices((96,96),dtype=np.float32)+.5)/96
     x -= .5
+    warning=np.zeros((96,96,4),dtype=np.float32)
+    warning[(y>.09)&(abs(x)<(.96-y)*.54)]=(1,.72,.03,1)
+    warning[(abs(x)<.04)&(((y>.33)&(y<.64))|((y>.18)&(y<.26)))]=(.06,.04,.01,1)
+    icon=frames.new('resolution_warning')
+    icon.icon_size=(32,32)
+    icon.icon_pixels_float=warning.reshape(32,3,32,3,4).mean(axis=(1,3)).ravel()
     for key,count in (('photo',1),('sequence',3)):
         pixels=np.zeros((96,96,4),dtype=np.float32)
         for i in range(count):

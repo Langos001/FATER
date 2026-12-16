@@ -25,6 +25,14 @@ def load_tests():
     except (OSError,ValueError):
         return {}
 
+def resolution_warning(layout,scene,last):
+    tested=last.get('resolution') if last else None
+    r=scene.render
+    current=[max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y)]
+    if tested and tested!=current:
+        layout.label_multiline(text="Resolution changed, test tile size for new resolution!",
+                               translate=False,icon_value=flame.frames['resolution_warning'].icon_id)
+
 def save_test(base):
     global tile_tests
     result=json.loads((base/'result.json').read_text())
@@ -525,10 +533,12 @@ class STUDIO_PT_panel(bpy.types.Panel):
             test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
             test.operator('modelstudio.render',text='Test PC for best tile size').calibrate=True
             last=tile_tests.get('last')
+            resolution_warning(tiles,src,last)
             if last:
                 tiles.label(text=f"Last test: {last['size']} px ({last['quality']})")
         elif p.tile_mode=='MANUAL':
             tiles.prop(p,'tile_pixels',text='')
+            resolution_warning(tiles,src,tile_tests.get('last'))
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
         if not p.path:

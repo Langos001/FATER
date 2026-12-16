@@ -390,6 +390,7 @@ def run():
                 raise RuntimeError('Tile test cancelled')
             times[size]=monotonic()-start
         result=dict(profile=tile_history.key,size=min(times,key=times.get),times=times,
+                    resolution=[max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y)],
                     quality='Fast' if fast else 'Pixel Perfect')
         (base/'result.json').write_text(json.dumps(result))
         return

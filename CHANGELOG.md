@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.16.1](https://github.com/Langos001/FATER/releases/tag/v1.16.1)
+
+Added a yellow warning when output dimensions change after calibration. The check accounts for resolution percentage.
+
 ### [1.16.0](https://github.com/Langos001/FATER/releases/tag/v1.16.0)
 
 Added Test PC for best tile size under Auto. The test warms up Cycles, compares candidate sizes and saves the winner locally. Cancelling preserves the previous result.
