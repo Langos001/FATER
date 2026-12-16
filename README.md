@@ -15,6 +15,6 @@ Available passes include Combined, Clay, Wireframe, Viewport, Color, Metallic, R
 
 ## Source
 
-The extension lives in `model_pass_studio`. Package its Python files, binary animation assets and manifest at the ZIP root. The two top-level Python scripts generate the father animations using Pillow.
+The extension lives in `FATER`. Package its Python files, binary animation assets and manifest at the ZIP root. The two top-level Python scripts generate the father animations using Pillow.
 
 License: GPL-3.0-or-later

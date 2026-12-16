@@ -5,7 +5,7 @@ from pathlib import Path
 import zlib,base64
 S=4
 N=30
-out=Path('model_pass_studio')
+out=Path('FATER')
 ink='#151321'; hair='#472826';skin='#ffad6e';lit='#ffd299';shade='#d96546';shirt='#242535'
 def pts(p):return [(round(x*S),round(y*S)) for x,y in p]
 def oval(x,y,w,h,c,k=None,t=2):
