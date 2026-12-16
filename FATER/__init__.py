@@ -121,6 +121,22 @@ def device_settings(scene,mode):
                 graphics=bpy.context.preferences.system.gpu_backend.lower(),
                 use_gpu=mode!='CPU' and (mode!='CURRENT' or scene.cycles.device=='GPU'))
 
+# Version 1.15.0 stored fixed sizes as enum indices 2 through 8.
+TILE_PIXELS=(128,256,512,1024,1536,2048,4096)
+
+def tile_mode_get(self):
+    return self.get('tile_mode',min(2,self.get('tile_size',0)))
+
+def tile_mode_set(self,value):
+    self['tile_mode']=value
+
+def tile_pixels_get(self):
+    legacy=self.get('tile_size',0)-2
+    return self.get('tile_pixels',legacy if 0<=legacy<len(TILE_PIXELS) else 2)
+
+def tile_pixels_set(self,value):
+    self['tile_pixels']=value
+
 class StudioSettings(bpy.types.PropertyGroup):
     still_device: EnumProperty(name="Current Frame Render Device",items=DEVICE_MODES,default='AUTO')
     animation_device: EnumProperty(name="Animation Render Device",items=DEVICE_MODES,default='AUTO')
@@ -133,11 +149,13 @@ class StudioSettings(bpy.types.PropertyGroup):
         ('PERFECT','Pixel Perfect','Full samples and separate material layers when denoising is enabled. Slower'),
         ('FAST','Fast','Use separate layers and fewer technical samples. Fine details may change'),
     ])
-    tile_size: EnumProperty(name="Tile Size",default='AUTO',items=[
+    tile_mode: EnumProperty(name="Tile Size",default='AUTO',get=tile_mode_get,set=tile_mode_set,items=[
         ('AUTO','Auto','Learn from completed stills and use the best measured size for animations'),
-        ('SCENE','Use current','Use the scene Cycles tile size'),
-        *[(str(n),f'{n} px','Fixed Cycles tile size') for n in (128,256,512,1024,1536,2048,4096)],
+        ('SCENE','Current scene','Use the scene Cycles tile size'),
+        ('MANUAL','Manual','Choose a fixed Cycles tile size'),
     ])
+    tile_pixels: EnumProperty(name="Size",default='512',get=tile_pixels_get,set=tile_pixels_set,
+        items=[(str(n),f'{n} px','Fixed Cycles tile size') for n in TILE_PIXELS])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
     alpha: BoolProperty(name="Transparent background",default=True)
     grid: BoolProperty(name="Viewport grid and rig",default=True)
@@ -298,8 +316,8 @@ class STUDIO_OT_render(bpy.types.Operator):
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
-            cfg['tile_size']=p.tile_size
-            if p.tile_size=='AUTO' and __package__.startswith('bl_ext.'):
+            cfg['tile_size']=p.tile_pixels if p.tile_mode=='MANUAL' else p.tile_mode
+            if p.tile_mode=='AUTO' and __package__.startswith('bl_ext.'):
                 directory=bpy.utils.extension_path_user(__package__)
                 if directory:
                     cfg['tile_history']=str(Path(directory)/'tile_times.json')
@@ -438,7 +456,11 @@ class STUDIO_PT_panel(bpy.types.Panel):
         override=section("Render Override",'OPTIONS')
         override.prop(p,'quality',text='Quality')
         override.prop(p,'samples')
-        override.prop(p,'tile_size')
+        tiles=override.column(align=True)
+        tiles.label(text='Tile Size')
+        tiles.prop(p,'tile_mode',text='')
+        if p.tile_mode=='MANUAL':
+            tiles.prop(p,'tile_pixels',text='')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
         if not p.path:

@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.15.1](https://github.com/Langos001/FATER/releases/tag/v1.15.1)
+
+Organized Tile Size into Auto, Current scene and Manual. Manual reveals a separate pixel-size selector. Existing fixed sizes carry over.
+
 ### [1.15.0](https://github.com/Langos001/FATER/releases/tag/v1.15.0)
 
 Added adaptive Cycles tile sizing. Auto learns from completed stills and keeps one size throughout an animation. Scene and fixed-size overrides are available.
