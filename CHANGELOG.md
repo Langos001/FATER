@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.12.1](https://github.com/Langos001/FATER/releases/tag/v1.12.1)
+
+Added full-width device selectors with individual labels below the action buttons.
+
 ### [1.12.0](https://github.com/Langos001/FATER/releases/tag/v1.12.0)
 
 Added separate device choices for stills, animation and video. Added GPU UV drawing and hardware H.264 encoding through external FFmpeg, with software fallback.

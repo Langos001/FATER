@@ -411,20 +411,26 @@ class STUDIO_PT_panel(bpy.types.Panel):
         output.prop(p,'path',text="")
         if not p.path:
             output.label(text="Presentation • "+("Project folder" if bpy.data.filepath else "Home folder"))
-        def device_row(layout):
-            if context.region.width < 305 * context.preferences.system.ui_scale:
-                return layout.column(align=True)
-            return layout.split(factor=.63,align=True)
-        row=l.column(align=True)
-        row.scale_y=1.4
+        def device_action(operator,label,icon,prop,title,enabled=True):
+            group=l.column(align=True)
+            button=group.row()
+            button.enabled=enabled
+            button.scale_y=1.4
+            op=button.operator(operator,text=label,icon_value=flame.frames[icon].icon_id)
+            group.label(text=title)
+            group.prop(p,prop,text='')
+            return op
+
         if job:
+            row=l.row()
+            row.scale_y=1.4
             row.operator("modelstudio.stop",text='Cancel encoding' if progress.movies else 'Cancel render',icon='CANCEL')
         else:
-            row.enabled=any(getattr(p,k.lower()) for k in passes)
-            for label,key in [('Render Current Frame','photo'),('Render Animation','sequence')]:
-                action=device_row(row)
-                action.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
-                action.prop(p,'animation_device' if key=='sequence' else 'still_device',text='')
+            enabled=any(getattr(p,k.lower()) for k in passes)
+            device_action('modelstudio.render','Render Current Frame','photo',
+                          'still_device','Current Frame Device',enabled).animation=False
+            device_action('modelstudio.render','Render Animation','sequence',
+                          'animation_device','Animation Device',enabled).animation=True
         if job and progress:
             if not progress.cancelled and not progress.quiet:
                 flame.draw(l,progress)
@@ -436,9 +442,8 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if status:
             l.label(text=status,icon='TIME' if job else 'INFO')
         if not job:
-            action=device_row(l)
-            action.operator('modelstudio.video',icon_value=flame.frames['filmstrip'].icon_id)
-            action.prop(p,'video_device',text='')
+            device_action('modelstudio.video','Video from Sequence','filmstrip',
+                          'video_device','Video Encoding Device')
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
