@@ -64,7 +64,6 @@ def save_test(base):
         json.dump(data,stream)
     os.replace(stream.name,path)
     tile_tests=data
-    return f"Best tile: {result['size']} px"
 
 class RenderProgress:
     """Track actual Cycles samples, reserving time for setup and file output."""
@@ -280,7 +279,8 @@ def poll_job():
             status='Tile test failed. Previous result retained.'
         else:
             try:
-                status=save_test(Path(tmp.name))
+                save_test(Path(tmp.name))
+                status=''
                 progress.elapsed=monotonic()-progress.started
                 progress.percent=100
             except (OSError,ValueError,KeyError):

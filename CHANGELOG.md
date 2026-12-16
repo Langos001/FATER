@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.16.5](https://github.com/Langos001/FATER/releases/tag/v1.16.5)
+
+Removed the duplicate tile result below PROCESS FINISHED. The result remains under Tile Size, and elapsed time stays below the heading.
+
 ### [1.16.4](https://github.com/Langos001/FATER/releases/tag/v1.16.4)
 
 Kept the green confirmation visible while the selected resolution has a saved test.
