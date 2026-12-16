@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.16.4](https://github.com/Langos001/FATER/releases/tag/v1.16.4)
+
+Kept the green confirmation visible while the selected resolution has a saved test.
+
 ### [1.16.3](https://github.com/Langos001/FATER/releases/tag/v1.16.3)
 
 Changed the calibration button to Retest PC for best tile size when the resolution is already known.

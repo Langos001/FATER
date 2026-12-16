@@ -12,10 +12,6 @@ status = ''
 folder = None
 progress = None
 tile_tests = {}
-notice_state = {}
-
-def expire_notice():
-    refresh()
 
 def remember_resolution(data,result):
     if result and result.get('resolution'):
@@ -49,17 +45,8 @@ def test_label(scene):
 def resolution_warning(layout,scene,last):
     tested=last.get('resolution') if last else None
     key=resolution_key(scene)
-    known=tile_tests.get('resolutions',{}).get(key)
-    state=(scene.as_pointer(),key,scene.model_studio.tile_mode,known)
-    if notice_state.get('state')!=state:
-        notice_state.update(state=state,until=monotonic()+5)
-        if bpy.app.timers.is_registered(expire_notice):
-            bpy.app.timers.unregister(expire_notice)
-        if known:
-            bpy.app.timers.register(expire_notice,first_interval=5.0)
-    if known:
-        if monotonic()<notice_state['until']:
-            flame.tile_notice(layout)
+    if key in tile_tests.get('resolutions',{}):
+        flame.tile_notice(layout)
     elif tested and key!='x'.join(map(str,tested)):
         layout.label_multiline(text="Resolution changed, test tile size for new resolution!",
                                translate=False,icon_value=flame.frames['resolution_warning'].icon_id)
@@ -77,7 +64,6 @@ def save_test(base):
         json.dump(data,stream)
     os.replace(stream.name,path)
     tile_tests=data
-    notice_state.clear()
     return f"Best tile: {result['size']} px"
 
 class RenderProgress:
@@ -561,8 +547,6 @@ class STUDIO_PT_panel(bpy.types.Panel):
         tiles=override.column(align=True)
         tiles.label(text='Tile Size')
         tiles.prop(p,'tile_mode',text='')
-        if p.tile_mode=='SCENE':
-            notice_state.clear()
         if p.tile_mode=='AUTO':
             test=tiles.row(align=True)
             test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
@@ -625,9 +609,6 @@ def register():
     bpy.types.Scene.model_studio=PointerProperty(type=StudioSettings)
 
 def unregister():
-    notice_state.clear()
-    if bpy.app.timers.is_registered(expire_notice):
-        bpy.app.timers.unregister(expire_notice)
     flame.unregister()
     if job:
         progress.cancelled=True
