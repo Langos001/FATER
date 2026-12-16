@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.13.3](https://github.com/Langos001/FATER/releases/tag/v1.13.3)
+
+Applied 512 px tiles, automatic texture caching and persistent render data to Pixel Perfect while retaining full sample counts.
+
 ### [1.13.2](https://github.com/Langos001/FATER/releases/tag/v1.13.2)
 
 Made Fast, All visible models and Scene camera on create/reset the defaults for new settings.

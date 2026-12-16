@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "model_pass_studio"
-version = "1.13.2"
+version = "1.13.3"
 
 name = "FATER (Fast Technical Render)"
 tagline = "Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing"
