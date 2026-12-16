@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-import sys,json,bpy,shutil
+import sys,json,bpy,shutil,platform
 from pathlib import Path
 from time import monotonic
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).parent))
 from uv import export_uv
+from tiling import TileHistory, candidates
 
 base=Path(sys.argv[-1])
 cfg=json.loads((base/'job.json').read_text(encoding='utf8'))
@@ -20,6 +21,9 @@ animation=cfg['animation']
 frames=range(src.frame_start,src.frame_end+1,src.frame_step) if animation else [src.frame_current]
 bounds=None
 uv_cache={} if animation and 'UV' in keys and len(frames)>1 else None
+tile_history=None
+job_tile=None
+cycles_seconds=0.0
 
 def destination(key):
     if animation:
@@ -148,7 +152,29 @@ if not use_gpu and not (current and src.render.compositor_device=='GPU'):
     (base/'cpu').touch()
     print('FATER CPU mode',flush=True)
 
+def select_tile(s,enabled):
+    global tile_history
+    requested=cfg.get('tile_size','AUTO')
+    if requested=='SCENE':
+        return src.cycles.tile_size
+    if requested!='AUTO':
+        return int(requested)
+    r=s.render
+    width,height=(max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y))
+    devices=sorted(d.id for d in prefs.devices if d.use and d.type in (backend,'CPU')) if backend else []
+    passes=sorted(k for k in keys if k not in ('UV','Viewport'))
+    if not passes:
+        return 512
+    profile=(bpy.app.version,platform.machine(),platform.processor(),backend,devices,r.threads,r.compositor_device,
+             width,height,cfg.get('quality'),s.cycles.samples,enabled,s.cycles.denoiser,
+             passes,cfg['scene'],cfg['studio'],sorted(cfg['models']),cfg['camera'],cfg['alpha'])
+    tile_history=TileHistory(cfg.get('tile_history'),profile,candidates(width,height,bool(backend),cfg.get('quality')=='FAST'))
+    size=tile_history.choose(animation)
+    print('Auto tile',size,'prior seconds',tile_history.times,flush=True)
+    return size
+
 def run():
+    global job_tile,cycles_seconds
     s=D.scenes.new('Studio')
     r=s.render
     r.engine='CYCLES'
@@ -196,7 +222,9 @@ def run():
     r.compositor_precision='AUTO'
     r.threads_mode='AUTO'
     s.cycles.use_auto_tile=True
-    s.cycles.tile_size=512
+    if job_tile is None:
+        job_tile=select_tile(s,enabled)
+    s.cycles.tile_size=job_tile
     r.use_texture_cache=True
     r.use_auto_generate_texture_cache=True
     r.use_persistent_data=True
@@ -334,7 +362,9 @@ def run():
                 link(node.outputs['Alpha'],a.inputs[1])
                 link(a.outputs[0],f.inputs[key])
     print('MPS layers: '+','.join(layers),flush=True)
+    start=monotonic()
     bpy.ops.render.render(scene=s.name)
+    cycles_seconds+=monotonic()-start
     for key in keys:
         if key not in ('UV','Viewport'):
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
@@ -380,3 +410,5 @@ for number,frame in enumerate(frames,1):
         D.batch_remove(ids=list(generated_ids()-original))
 
 (base/'finished.time').write_text(str(monotonic()))
+if tile_history and not animation and '--fater-cpu' not in sys.argv:
+    tile_history.record(job_tile,cycles_seconds)

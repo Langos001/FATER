@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.15.0](https://github.com/Langos001/FATER/releases/tag/v1.15.0)
+
+Added adaptive Cycles tile sizing. Auto learns from completed stills and keeps one size throughout an animation. Scene and fixed-size overrides are available.
+
 ### [1.14.0](https://github.com/Langos001/FATER/releases/tag/v1.14.0)
 
 Switched the Viewport pass to Blender Workbench with Basic Bright MatCap, random object colors and black outlines. Kept optional grid, rig and transparency controls.

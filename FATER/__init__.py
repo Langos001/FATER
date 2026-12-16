@@ -131,7 +131,12 @@ class StudioSettings(bpy.types.PropertyGroup):
     visible: BoolProperty(name="All visible models",default=True,description="Ignore selection and include all visible meshes, curves and text")
     quality: EnumProperty(name="Render Quality",default='FAST',items=[
         ('PERFECT','Pixel Perfect','Full samples and separate material layers when denoising is enabled. Slower'),
-        ('FAST','Fast','Use separate layers, 512 px tiles and fewer technical samples. Fine details may change'),
+        ('FAST','Fast','Use separate layers and fewer technical samples. Fine details may change'),
+    ])
+    tile_size: EnumProperty(name="Tile Size",default='AUTO',items=[
+        ('AUTO','Auto','Learn from completed stills and use the best measured size for animations'),
+        ('SCENE','Use current','Use the scene Cycles tile size'),
+        *[(str(n),f'{n} px','Fixed Cycles tile size') for n in (128,256,512,1024,1536,2048,4096)],
     ])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
     alpha: BoolProperty(name="Transparent background",default=True)
@@ -293,6 +298,11 @@ class STUDIO_OT_render(bpy.types.Operator):
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
+            cfg['tile_size']=p.tile_size
+            if p.tile_size=='AUTO' and __package__.startswith('bl_ext.'):
+                directory=bpy.utils.extension_path_user(__package__)
+                if directory:
+                    cfg['tile_history']=str(Path(directory)/'tile_times.json')
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
             folder=out
@@ -428,6 +438,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         override=section("Render Override",'OPTIONS')
         override.prop(p,'quality',text='Quality')
         override.prop(p,'samples')
+        override.prop(p,'tile_size')
         output=section("Output",'FILE_FOLDER')
         output.prop(p,'path',text="")
         if not p.path:
