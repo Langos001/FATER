@@ -98,6 +98,72 @@ def _draw(canvas, edges, reach):
         start = stop
 
 
+def _draw_gpu(canvas, layouts, reach):
+    """Rasterize segment quads. Depth keeps the strongest coverage at seams."""
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+    gpu.init()
+    interface=gpu.types.GPUStageInterfaceInfo("fater_uv")
+    interface.smooth('VEC2','localPos')
+    interface.flat('FLOAT','lineLength')
+    info=gpu.types.GPUShaderCreateInfo()
+    info.vertex_in(0,'VEC4','ends')
+    info.vertex_out(interface)
+    info.push_constant('FLOAT','radius')
+    info.push_constant('FLOAT','scaleUV')
+    info.fragment_out(0,'VEC4','color')
+    info.depth_write('ANY')
+    info.vertex_source("""
+    void main() {
+        vec2 delta=ends.zw-ends.xy;
+        lineLength=length(delta);
+        vec2 axis=lineLength>0.0 ? delta/lineLength : vec2(1.0,0.0);
+        int i=gl_VertexID%6;
+        localPos=vec2((i==1 || i==2 || i==4) ? lineLength+radius : -radius,
+                      (i==2 || i==4 || i==5) ? radius : -radius);
+        vec2 pt=ends.xy+axis*localPos.x+vec2(-axis.y,axis.x)*localPos.y;
+        gl_Position=vec4((pt+vec2(0.5))*scaleUV-1.0,0.0,1.0);
+    }""")
+    info.fragment_source("""
+    void main() {
+        vec2 offsetUV=localPos-vec2(clamp(localPos.x,0.0,lineLength),0.0);
+        float coverage=max(0.0,1.0-length(offsetUV)/radius);
+        color=vec4(coverage);
+        gl_FragDepth=coverage;
+    }""")
+    shader=gpu.shader.create_from_info(info)
+    size=len(canvas)
+    target=gpu.types.GPUOffScreen(size,size)
+    depth=gpu.state.depth_test_get()
+    mask=gpu.state.depth_mask_get()
+    blend=gpu.state.blend_get()
+    try:
+        with target.bind():
+            fb=gpu.state.active_framebuffer_get()
+            fb.clear(color=(0,0,0,0),depth=0.0)
+            gpu.state.blend_set('NONE')
+            gpu.state.depth_mask_set(True)
+            gpu.state.depth_test_set('GREATER')
+            shader.bind()
+            shader.uniform_float('radius',reach)
+            shader.uniform_float('scaleUV',2.0/size)
+            for edges in layouts:
+                for start in range(0,len(edges),65536):
+                    data=np.repeat(edges[start:start+65536].reshape(-1,4),6,axis=0)
+                    batch_for_shader(shader,'TRIS',{'ends':data}).draw(shader)
+            pixels=fb.read_color(0,0,size,size,4,0,'UBYTE')
+            ink=np.frombuffer(pixels,dtype=np.uint8).reshape(size,size,4)[:,:,0]
+            if not ink.any():
+                raise RuntimeError('Empty GPU UV buffer')
+            np.maximum(canvas,ink,out=canvas)
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.depth_mask_set(mask)
+        gpu.state.blend_set(blend)
+        target.free()
+    print('FATER UV GPU',gpu.platform.backend_type_get(),flush=True)
+
+
 def _png(path, canvas, reach, border, transparent):
     """Encode straight-alpha sRGB, bypassing Blender's display transform."""
     def chunk(tag, data):
@@ -128,7 +194,7 @@ def _png(path, canvas, reach, border, transparent):
         chunk(b"IEND", b"")
 
 
-def export_uv(objects, filepath, size, transparent=True):
+def export_uv(objects, filepath, size, transparent=True, use_gpu=False):
     """Write all unique mesh layouts to one square PNG and return a status line."""
     meshes = list(dict.fromkeys(o.data for o in objects
                                 if o.type == "MESH" and len(o.data.polygons)))
@@ -143,18 +209,31 @@ def export_uv(objects, filepath, size, transparent=True):
     reach = min(1.6, max(.62, size / 5200)) + .5 + border
     canvas = np.zeros((size, size), dtype=np.uint8)
     previews = fitted = 0
-    for i, mesh in enumerate(meshes):
-        edges, preview, fit = _layout(mesh)
-        previews += preview
-        fitted += fit
-        row, col = divmod(i, columns)
-        count = min(columns, len(meshes) - row * columns)
-        x = (size - count * cell) / 2 + col * cell + margin
-        y = (size - rows * cell) / 2 + row * cell + margin
-        edges[:, :, 1] = 1 - edges[:, :, 1]
-        edges *= cell - 2 * margin - 1
-        edges += (x, y)
-        _draw(canvas, edges, reach)
+    def layouts():
+        nonlocal previews, fitted
+        previews = fitted = 0
+        for i, mesh in enumerate(meshes):
+            edges, preview, fit = _layout(mesh)
+            previews += preview
+            fitted += fit
+            row, col = divmod(i, columns)
+            count = min(columns, len(meshes) - row * columns)
+            x = (size - count * cell) / 2 + col * cell + margin
+            y = (size - rows * cell) / 2 + row * cell + margin
+            edges[:, :, 1] = 1 - edges[:, :, 1]
+            edges *= cell - 2 * margin - 1
+            edges += (x, y)
+            yield edges
+
+    if use_gpu:
+        try:
+            _draw_gpu(canvas, layouts(), reach)
+        except Exception as exc:
+            print('UV GPU unavailable, using CPU:',exc,flush=True)
+            use_gpu=False
+    if not use_gpu:
+        for edges in layouts():
+            _draw(canvas, edges, reach)
     if not canvas.any():
         raise ValueError("UV layout has no visible edges")
     _png(filepath, canvas, reach, border, transparent)

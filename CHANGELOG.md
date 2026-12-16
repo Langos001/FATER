@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.12.0](https://github.com/Langos001/FATER/releases/tag/v1.12.0)
+
+Added separate device choices for stills, animation and video. Added GPU UV drawing and hardware H.264 encoding through external FFmpeg, with software fallback.
+
 ### [1.11.0](https://github.com/Langos001/FATER/releases/tag/v1.11.0)
 
 Added GPU-first Cycles rendering and compositing, OptiX preference, Vulkan requests and automatic CPU retry after an accelerated worker fails.

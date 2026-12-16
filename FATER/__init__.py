@@ -2,7 +2,7 @@
 """Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing."""
 import bpy, json, os, subprocess, tempfile, re, sys
 from pathlib import Path
-from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty
+from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty, EnumProperty
 from time import monotonic
 from . import flame
 
@@ -101,7 +101,24 @@ class RenderProgress:
     def step(self,value):
         self.percent=max(self.percent,min(99.99,((self.ordinal-1)*100+value)/self.total))
 
+DEVICE_MODES=[
+    ('AUTO','Auto','Prefer compatible GPU acceleration with CPU fallback'),
+    ('GPU','GPU','Prefer GPU rendering or hardware video encoding, with CPU fallback'),
+    ('CPU','CPU','Use software rendering and encoding'),
+    ('HYBRID','GPU + CPU','Combine Cycles devices. Video uses CPU frame processing and hardware encoding'),
+    ('CURRENT','Use current','Follow scene device settings. Video and UV follow the Cycles device'),
+]
+
+def device_settings(scene,mode):
+    prefs=bpy.context.preferences.addons['cycles'].preferences
+    return dict(mode=mode,backend=prefs.compute_device_type,devices={d.id:d.use for d in prefs.devices},
+                graphics=bpy.context.preferences.system.gpu_backend.lower(),
+                use_gpu=mode!='CPU' and (mode!='CURRENT' or scene.cycles.device=='GPU'))
+
 class StudioSettings(bpy.types.PropertyGroup):
+    still_device: EnumProperty(name="Current frame device",items=DEVICE_MODES,default='AUTO')
+    animation_device: EnumProperty(name="Animation device",items=DEVICE_MODES,default='AUTO')
+    video_device: EnumProperty(name="Video device",items=DEVICE_MODES,default='AUTO')
     active_studio: StringProperty(default="Studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",description="Otherwise fit a three-quarter view automatically")
@@ -136,7 +153,9 @@ def rock_chair():
 def launch_render(base, cpu=False):
     cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1']
     if sys.platform!='darwin':
-        cmd.extend(['--gpu-backend','opengl' if cpu else 'vulkan'])
+        settings=json.loads((base/'job.json').read_text(encoding='utf8'))
+        api=settings['graphics'] if settings['mode']=='CURRENT' else 'vulkan'
+        cmd.extend(['--gpu-backend','opengl' if cpu or settings['mode']=='CPU' else api])
     cmd.extend(['--log','render','--log-level','info','-P',str(Path(__file__).with_name('worker.py')),'--'])
     if cpu:
         cmd.append('--fater-cpu')
@@ -254,6 +273,7 @@ class STUDIO_OT_render(bpy.types.Operator):
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,alpha=p.alpha,name=name,out=str(out.resolve()))
+            cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
             (base/'job.json').write_text(json.dumps(cfg),encoding='utf8')
             bpy.data.libraries.write(str(base/'source.blend'),{s,stage} if stage else {s},path_remap='ABSOLUTE')
             folder=out
@@ -326,6 +346,8 @@ class STUDIO_OT_video(bpy.types.Operator):
                     items.append(dict(key=key,dest=str(dest),files=[p for _,p in sorted(sequence)]))
             if not items:
                 raise ValueError('No numbered PNGs found in the pass folders')
+            scene=owner(context.scene)
+            cfg.update(device_settings(scene,scene.model_studio.video_device))
             cfg['items']=items
             file=Path(tmp.name)/'video.json'
             file.write_text(json.dumps(cfg),encoding='utf8')
@@ -389,6 +411,10 @@ class STUDIO_PT_panel(bpy.types.Panel):
         output.prop(p,'path',text="")
         if not p.path:
             output.label(text="Presentation • "+("Project folder" if bpy.data.filepath else "Home folder"))
+        def device_row(layout):
+            if context.region.width < 305 * context.preferences.system.ui_scale:
+                return layout.column(align=True)
+            return layout.split(factor=.63,align=True)
         row=l.column(align=True)
         row.scale_y=1.4
         if job:
@@ -396,7 +422,9 @@ class STUDIO_PT_panel(bpy.types.Panel):
         else:
             row.enabled=any(getattr(p,k.lower()) for k in passes)
             for label,key in [('Render Current Frame','photo'),('Render Animation','sequence')]:
-                row.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
+                action=device_row(row)
+                action.operator('modelstudio.render',text=label,icon_value=flame.frames[key].icon_id).animation=(key=='sequence')
+                action.prop(p,'animation_device' if key=='sequence' else 'still_device',text='')
         if job and progress:
             if not progress.cancelled and not progress.quiet:
                 flame.draw(l,progress)
@@ -408,7 +436,9 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if status:
             l.label(text=status,icon='TIME' if job else 'INFO')
         if not job:
-            l.operator('modelstudio.video',icon_value=flame.frames['filmstrip'].icon_id)
+            action=device_row(l)
+            action.operator('modelstudio.video',icon_value=flame.frames['filmstrip'].icon_id)
+            action.prop(p,'video_device',text='')
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 

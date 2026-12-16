@@ -51,7 +51,7 @@ def collect():
         raise ValueError('No polygon surfaces in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
-        print(export_uv(meshes,destination('UV'),4096,cfg['alpha']),flush=True)
+        print(export_uv(meshes,destination('UV'),4096,cfg['alpha'],use_gpu=use_gpu),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
@@ -115,17 +115,18 @@ def map_shader(source,key):
 
 def choose_device(prefs):
     available={item[0] for item in prefs.get_device_types(bpy.context)}
-    for kind in ('OPTIX','CUDA','HIP','ONEAPI','METAL'):
+    kinds=(cfg['backend'],) if current else ('OPTIX','CUDA','HIP','ONEAPI','METAL')
+    for kind in kinds:
         if kind not in available:
             continue
         try:
             prefs.compute_device_type=kind
             devices=prefs.get_devices_for_type(kind)
             for dev in devices:
-                dev.use=dev.type==kind and dev.meets_driver_requirement
-            names=[dev.name for dev in devices if dev.use]
-            if names:
-                print('FATER Cycles',kind,names,flush=True)
+                selected=cfg['devices'].get(dev.id,dev.use) if current else (dev.type==kind or mode=='HYBRID')
+                dev.use=selected and (dev.type=='CPU' or dev.meets_driver_requirement)
+            if any(dev.use and dev.type==kind for dev in devices):
+                print('FATER Cycles',kind,[d.name for d in devices if d.use],flush=True)
                 return kind
         except (RuntimeError,TypeError,ValueError) as exc:
             print('Skipping',kind,exc,flush=True)
@@ -133,9 +134,13 @@ def choose_device(prefs):
 
 prefs=bpy.context.preferences.addons['cycles'].preferences
 backend=None
-if '--fater-cpu' not in sys.argv and keys!=['UV']:
+mode='CPU' if '--fater-cpu' in sys.argv else cfg.get('mode','AUTO')
+current=mode=='CURRENT'
+use_gpu=mode!='CPU' and (not current or src.cycles.device=='GPU')
+print('FATER mode',mode,flush=True)
+if use_gpu and keys!=['UV']:
     backend=choose_device(prefs)
-if not backend:
+if not use_gpu and not (current and src.render.compositor_device=='GPU'):
     (base/'cpu').touch()
     print('FATER CPU mode',flush=True)
 
@@ -147,19 +152,35 @@ def run():
     r.resolution_y=src.render.resolution_y
     r.resolution_percentage=src.render.resolution_percentage
     r.film_transparent=True
-    s.cycles.samples=cfg['samples']
-    s.cycles.max_bounces=4
+    if cfg.get('mode')=='CURRENT':
+        for name in ('samples','max_bounces','diffuse_bounces','glossy_bounces','transmission_bounces',
+                     'transparent_max_bounces','volume_bounces','use_adaptive_sampling','adaptive_threshold',
+                     'adaptive_min_samples','time_limit','seed','use_animated_seed','sample_clamp_direct',
+                     'sample_clamp_indirect','use_light_tree','use_auto_tile','tile_size'):
+            if hasattr(src.cycles,name):
+                setattr(s.cycles,name,getattr(src.cycles,name))
+    else:
+        s.cycles.samples=cfg['samples']
+        s.cycles.max_bounces=4
     s.frame_set(src.frame_current)
     from studio import setup
     root=s.collection
     existing=D.scenes.get(cfg['studio']) if cfg['studio'] else None
     cam,center,span=setup(s,src,meshes,dg,cfg['camera'],existing=existing,bounds=bounds)
-    s.cycles.device=r.compositor_device='GPU' if backend else 'CPU'
+    s.cycles.device='GPU' if backend else 'CPU'
+    # An integrated GPU can run the compositor even without a Cycles backend.
+    r.compositor_device='GPU' if use_gpu else 'CPU'
     optix=backend=='OPTIX' and prefs.has_optixdenoiser_gpu_devices()
     gpu_denoise=bool(optix or (backend and prefs.has_oidn_gpu_devices()))
     s.cycles.denoiser='OPTIX' if optix else 'OPENIMAGEDENOISE'
     s.cycles.denoising_use_gpu=gpu_denoise
     r.compositor_denoise_device='GPU' if gpu_denoise else 'CPU'
+    if current:
+        r.compositor_device=src.render.compositor_device
+        r.compositor_denoise_device=src.render.compositor_denoise_device
+        if backend:
+            s.cycles.denoiser=src.cycles.denoiser
+            s.cycles.denoising_use_gpu=src.cycles.denoising_use_gpu
     print('FATER render',s.cycles.device,'compositor',r.compositor_device,
           'requested graphics',sys.argv[sys.argv.index('--gpu-backend')+1] if '--gpu-backend' in sys.argv else 'Auto',flush=True)
     if existing:
