@@ -178,17 +178,17 @@ def tint():
     start=max(0,w//2-round(150*scale))
     strip=read(start,0,w//2-start,h)
     r,g,b=strip[:,:,:3].transpose(2,0,1)
-    ys,xs=np.where((r<60)&(g>200)&(b>70)&(b<150))
+    # Match the two adjacent bands together. Green calibration text and
+    # unrelated blue icons elsewhere in the sidebar must not shift the anchor.
+    green=(r<60)&(g>200)&(b>70)&(b<150)
+    blue=(r<60)&(g>75)&(g<165)&(b>200)
+    gap=max(1,round(3*scale))
+    ys,xs=np.where(green[:-gap]&blue[gap:])
     if len(xs)<4:
         return
     x=int(np.median(xs))
-    blue=np.where((r[:,x]<60)&(g[:,x]>75)&(g[:,x]<165)&(b[:,x]>200))[0]
-    if not len(blue):
-        return
-    y=int(round((np.median(ys)+np.median(blue))/2))
+    y=int(round(np.median(ys)+gap/2))
     x+=start
-    if abs(np.median(ys)-np.median(blue))>6*scale:
-        return
     left=max(0,x-round(9*scale))
     bottom=max(0,y-round(10*scale))
     width=min(w-left,round(197*scale))

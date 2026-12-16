@@ -1,6 +1,6 @@
 # FATER user guide
 
-**Fast Technical Render 1.10.0** for Blender 5.3 or later
+**Fast Technical Render 1.16.6** for Blender 5.3 or later
 
 [Install](#installation) · [Render a still](#first-render) · [Make a video](#animation-and-video) · [Studios](#studios) · [Passes](#passes) · [Troubleshooting](#troubleshooting)
 
@@ -10,7 +10,7 @@ Follow the FATER sidebar from top to bottom to make three matching views of a mo
 
 ### 1. Install and enable FATER
 
-Download the `FATER_<version>.zip` asset from [Releases](https://github.com/Magyarman/FATER/releases/latest). Keep it zipped. In **Edit → Preferences → Add-ons**, open the upper-right menu, choose **Install from Disk** and select the file. Search for **FATER** and check that its box is ticked.
+Download the `FATER_<version>.zip` asset from [Releases](https://github.com/Langos001/FATER/releases/latest). Keep it zipped. In **Edit → Preferences → Add-ons**, open the upper-right menu, choose **Install from Disk** and select the file. Search for **FATER** and check that its box is ticked.
 
 ![Blender Add-ons preferences with FATER enabled and the menu arrow at top right](docs/tutorial/install.png)
 
@@ -18,13 +18,13 @@ Download the `FATER_<version>.zip` asset from [Releases](https://github.com/Magy
 
 ### 2. Select your subject and open the sidebar
 
-In Object Mode, select the model. Press **N** with the pointer over the 3D Viewport and open **FATER**. Leave **All visible models** off to isolate your selection. For a character, selecting its armature includes the visible meshes bound to it.
+In Object Mode, select the model. Press **N** with the pointer over the 3D Viewport and open **FATER**. Turn off **All visible models** to isolate your selection. For a character, selecting its armature includes the visible meshes bound to it.
 
 ![Suzanne selected in orange beside the FATER sidebar with All visible models off](docs/tutorial/subject.png)
 
 ### 3. Choose a studio
 
-Choose **Studio** for neutral lighting. Leave **Scene camera on create / reset** off for automatic framing. To start from your own camera instead, enable it before creating or resetting the studio. Click **Show Studio**.
+Choose **Studio** for neutral lighting. FATER uses the scene camera by default. Turn off **Scene camera on create / reset** for automatic framing or if your scene has no camera. Click **Show Studio**.
 
 ![Studio dropdown, scene camera option and Show Studio button](docs/tutorial/studio.png)
 
@@ -124,12 +124,51 @@ FATER uses the project's Cycles viewport denoising settings for rendered preview
 | Combined | The finished model with materials and studio lighting. |
 | Clay | Silhouette, proportions and surface transitions under neutral shading. |
 | Wireframe | Edge flow and polygon density over the shaded model. |
-| Viewport | A working view of the model. Toggle **Viewport grid and rig** to include those overlays. |
+| Viewport | Blender Workbench with the Basic Bright MatCap, random object colors and black outlines. Disable transparency to show the theme background. Toggle **Viewport grid and rig** to include those overlays. |
 | Color | Unlit Principled BSDF Base Color, including textures, in sRGB. A linked Color shader AOV takes priority. |
 | Metallic | Which parts of the material read as metal. |
 | Roughness | Changes in surface roughness across the model. |
 | Normal | Normal detail from the material, shown in color. |
 | UV | A 4096 × 4096 layout of the mesh's UVs, independent of camera framing. |
+
+## Render quality
+
+Choose **Render Override > Quality** for both stills and animations. Both modes preserve the scene resolution and the 4096 × 4096 UV sheet.
+
+- **Pixel Perfect** keeps the original sample settings. With denoising enabled, each material map gets its own denoised layer. GPU renders can still vary slightly between runs.
+- **Fast** (default) renders material maps separately so every Cycles layer can use the project’s denoising settings. Combined keeps the requested sample count. Clay uses up to 16 samples and the other technical layers use up to 8. Fine details may change.
+
+Viewport uses Workbench anti-aliasing (8 samples in Fast and 32 in Pixel Perfect) instead of Cycles denoising. Workbench uses the graphics device even when Cycles runs on CPU.
+
+Both modes use automatic thread count, automatic compositor precision and automatic viewport pixel size. FATER enables texture caching, automatic cache generation and persistent render data in the temporary scene. The compositor uses the GPU by default and respects the selected device mode. FATER rebuilds the temporary scene each frame, which limits reuse of persistent data across frames.
+
+## Cycles tile size
+
+Auto and Manual show a green message while using a tested output resolution. The button reads **Retest PC for best tile size** for known resolutions. Untested dimensions show a yellow warning after your first calibration. The check includes the scene percentage scale. Only matching render profiles reuse a calibrated tile size. Tests from versions before 1.16.1 lack resolution data. Run a new test once to enable the warning.
+
+With **Auto** selected, click **Test PC for best tile size** to benchmark the current frame, quality, device and enabled Cycles passes. When comparing multiple sizes, FATER warms up first. Test images are temporary. The last successful result appears below the button and persists in Blender’s local extension data across restarts. Matching jobs use the tested size until you retest. Other configurations learn independently. Cancelling leaves the previous result intact.
+
+In **Render Override**, leave **Tile Size** on **Auto** to learn from normal still renders. The first comparable stills try up to three sizes, one per job. GPU candidates start at 1024 px for Fast and 512 px for Pixel Perfect. CPU candidates start at 512 px. Small frames need fewer trials. A trial can take longer than the previous render.
+
+FATER chooses the lowest median Cycles render time from the last five measurements per size. It keeps local timing history separate by device, resolution, quality, selected models, passes and render settings. Animations use the best available measurement or the starting size and keep it throughout the sequence. No extra frames are rendered. Check `render.log` for the selected size.
+
+Choose **Current scene** to follow the scene’s Cycles tile size. Choose **Manual** to reveal a second dropdown with fixed sizes from 128 to 4096 px. Smaller tiles can help when memory is limited. Tile size does not change resolution, samples, Workbench, UV or video encoding.
+
+## Device menus
+
+**Render Current Frame**, **Render Animation** and **Video from sequence** each save an independent choice in the scene. All three default to **Auto**.
+
+| Mode | Behavior |
+| --- | --- |
+| Auto | Prefer a supported GPU, with CPU fallback. |
+| GPU | Use GPU acceleration without adding the CPU to Cycles. Fall back to CPU if unavailable. |
+| CPU | Use CPU rendering, compositing, UV drawing and software video encoding. |
+| GPU + CPU | Enable both devices in Cycles. The CPU prepares frames for hardware video encoding. |
+| Use current | Follow the scene's Cycles device selection, sampling, bounce limits, compositor and denoising settings. UV and video follow the scene's Cycles device. |
+
+FATER still uses Cycles and the selected studio for technical passes. **Use current** takes the scene sample count instead of the FATER override. Other accelerated render modes prefer OptiX, then CUDA, HIP, oneAPI or Metal. They request Vulkan on Windows and Linux. If the accelerated render worker fails, FATER retries once on CPU from the beginning.
+
+GPU UV drawing uses a shader to rasterize edges. The CPU reads mesh data and writes the PNG. Hardware H.264 requires an FFmpeg executable on PATH or the Windows imageio-ffmpeg package installed under `%LOCALAPPDATA%/FATER/tools`. FATER tries NVENC, Quick Sync, AMF, VideoToolbox or Linux VAAPI, then falls back to Blender's software encoder. Frame preparation and file I/O still use the CPU. Check `render.log` and `video.log` for actual devices and retries.
 
 ## Troubleshooting
 
@@ -141,4 +180,4 @@ FATER uses the project's Cycles viewport denoising settings for rendered preview
 | No numbered PNGs found | Choose the numbered render folder or an individual pass folder. A current-frame render produces stills without sequence numbers. |
 | H.264 rejects the resolution | Set both output dimensions to even pixel counts after resolution scaling. |
 
-[Back to FATER](README.md) · [Browse releases](https://github.com/Magyarman/FATER/releases)
+[Back to FATER](README.md) · [Browse releases](https://github.com/Langos001/FATER/releases)

@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.16.6](https://github.com/Langos001/FATER/releases/tag/v1.16.6)
+
+Restored the green PROCESS FINISHED heading when the tile calibration notice is visible. Removed the stray two-color marker.
+
 ### [1.16.5](https://github.com/Langos001/FATER/releases/tag/v1.16.5)
 
 Removed the duplicate tile result below PROCESS FINISHED. The result remains under Tile Size, and elapsed time stays below the heading.
