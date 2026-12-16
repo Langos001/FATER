@@ -180,6 +180,9 @@ def _png(path, canvas, reach, border, transparent):
         colors /= np.maximum(alpha[:, None], 1e-8)
         colors = np.column_stack((colors, 255 * alpha))
     table = np.rint(colors).clip(0, 255).astype(np.uint8)
+    # Copy each RGBA entry as one packed value, without changing byte order.
+    if transparent:
+        table = np.ascontiguousarray(table).view(np.uint32).ravel()
     with open(path, "wb") as stream:
         stream.write(b"\x89PNG\r\n\x1a\n")
         chunk(b"IHDR", struct.pack(">IIBBBBB", len(canvas), len(canvas), 8,
@@ -194,7 +197,7 @@ def _png(path, canvas, reach, border, transparent):
         chunk(b"IEND", b"")
 
 
-def export_uv(objects, filepath, size, transparent=True, use_gpu=False):
+def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=None):
     """Write all unique mesh layouts to one square PNG and return a status line."""
     meshes = list(dict.fromkeys(o.data for o in objects
                                 if o.type == "MESH" and len(o.data.polygons)))
@@ -207,7 +210,6 @@ def export_uv(objects, filepath, size, transparent=True, use_gpu=False):
     margin = .025 * cell if len(meshes) > 1 else 0
     border = .60 if transparent else 0
     reach = min(1.6, max(.62, size / 5200)) + .5 + border
-    canvas = np.zeros((size, size), dtype=np.uint8)
     previews = fitted = 0
     def layouts():
         nonlocal previews, fitted
@@ -225,18 +227,38 @@ def export_uv(objects, filepath, size, transparent=True, use_gpu=False):
             edges += (x, y)
             yield edges
 
+    # Keep one bounded frame. Compare the exact raster inputs, including
+    # animated UVs, island order and generated projections for missing UVs.
+    draw_layouts = layouts
+    signature = None
+    if cache is not None:
+        if sum(len(mesh.loops) for mesh in meshes) * 16 <= 32 * 1024**2:
+            prepared = tuple(layouts())
+            signature = (size, transparent, use_gpu, tuple(e.tobytes() for e in prepared))
+            if cache.get('signature') == signature:
+                filepath.write_bytes(cache['png'])
+                return 'UV cache hit: identical layout'
+            def draw_layouts():
+                return iter(prepared)
+        cache.clear()
+
+    canvas = np.zeros((size, size), dtype=np.uint8)
     if use_gpu:
         try:
-            _draw_gpu(canvas, layouts(), reach)
+            _draw_gpu(canvas, draw_layouts(), reach)
         except Exception as exc:
             print('UV GPU unavailable, using CPU:',exc,flush=True)
             use_gpu=False
+            signature=None
+            canvas.fill(0)
     if not use_gpu:
-        for edges in layouts():
+        for edges in draw_layouts():
             _draw(canvas, edges, reach)
     if not canvas.any():
         raise ValueError("UV layout has no visible edges")
     _png(filepath, canvas, reach, border, transparent)
+    if signature is not None and filepath.stat().st_size <= 16 * 1024**2:
+        cache.update(signature=signature, png=filepath.read_bytes())
     info = [f"UV layouts: {len(meshes)}"]
     if previews:
         info.append(f"{previews} box previews (missing or invalid UVs)")

@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.12.3](https://github.com/Langos001/FATER/releases/tag/v1.12.3)
+
+Cached identical UV layouts across animation frames, sped up transparent UV pixel processing and skipped unnecessary rig evaluation.
+
 ### [1.12.2](https://github.com/Langos001/FATER/releases/tag/v1.12.2)
 
 Moved device selectors above their action buttons and clarified which render each selector controls.

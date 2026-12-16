@@ -18,6 +18,7 @@ win.view_layer=src.view_layers[cfg['layer']]
 animation=cfg['animation']
 frames=range(src.frame_start,src.frame_end+1,src.frame_step) if animation else [src.frame_current]
 bounds=None
+uv_cache={} if animation and 'UV' in keys and len(frames)>1 else None
 
 def destination(key):
     if animation:
@@ -42,6 +43,8 @@ def collect():
         o=D.objects.new('Subject',mesh)
         o.matrix_world=ev.matrix_world.copy()
         meshes.append(o)
+        if 'Viewport' not in keys or not cfg['grid']:
+            continue
         rig=obj.find_armature()
         if rig and rig not in rigs:
             rigs.add(rig)
@@ -51,7 +54,7 @@ def collect():
         raise ValueError('No polygon surfaces in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
-        print(export_uv(meshes,destination('UV'),4096,cfg['alpha'],use_gpu=use_gpu),flush=True)
+        print(export_uv(meshes,destination('UV'),4096,cfg['alpha'],use_gpu=use_gpu,cache=uv_cache),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
