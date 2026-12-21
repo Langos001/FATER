@@ -267,7 +267,7 @@ def run():
     r.resolution_x=src.render.resolution_x
     r.resolution_y=src.render.resolution_y
     r.resolution_percentage=src.render.resolution_percentage
-    r.film_transparent=True
+    r.film_transparent=cfg['alpha']
     if cfg.get('mode')=='CURRENT':
         for name in ('samples','max_bounces','diffuse_bounces','glossy_bounces','transmission_bounces',
                      'transparent_max_bounces','volume_bounces','use_adaptive_sampling','adaptive_threshold',
@@ -425,6 +425,8 @@ def run():
         l=s.view_layers.new(k) if layers else s.view_layers[0]
         l.name=k
         layers[k]=l
+        # Keep the studio world out of technical maps.
+        l.use_sky=k in ('Surface','Clay')
         if k=='Wireframe':
             l.use_pass_z=True
         for other in groups.values():
