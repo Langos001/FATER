@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.21.3](https://github.com/Langos001/FATER/releases/tag/v1.21.3)
+
+Fixed white fringes around partially transparent edges on solid backgrounds.
+
 ### [1.21.2](https://github.com/Langos001/FATER/releases/tag/v1.21.2)
 
 Fixed an extra color conversion when applying backgrounds to technical passes.

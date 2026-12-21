@@ -294,8 +294,9 @@ def finish_backgrounds(studio):
                 for start in range(0,h,128):
                     rgb=rgba[start:start+128,:,:3]
                     rgb[:]=linear[np.rint(rgb*255).astype(np.uint8)]
-            # Blender's floating-point buffers already have associated alpha.
-            if image.is_float and image.alpha_mode in ('STRAIGHT','PREMUL'):
+            # Non-Color PNGs retain straight RGB even in float buffers.
+            # Dividing those values by coverage would brighten the silhouette.
+            if not foreground and image.is_float and image.alpha_mode in ('STRAIGHT','PREMUL'):
                 alpha=rgba[:,:,3:]
                 np.divide(rgba[:,:,:3],alpha,out=rgba[:,:,:3],where=alpha>0)
             return rgba
