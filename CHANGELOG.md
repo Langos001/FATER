@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.24.0](https://github.com/Langos001/FATER/releases/tag/v1.24.0)
+
+Bundled FFmpeg for Windows x64 hardware encoding. Blender handles CPU encoding if hardware encoding is unavailable.
+
 ### [1.23.0](https://github.com/Langos001/FATER/releases/tag/v1.23.0)
 
 Reused the Blender worker for consecutive stills, overlapped UV encoding with rendering and added GPU wire reduction. Fixed tile calibration lookup.

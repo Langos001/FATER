@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Encode the ordered PNGs with Blender's bundled FFmpeg in a separate process."""
+"""Use the packaged hardware encoder or fall back to Blender's CPU encoder."""
 import bpy, json, sys, tempfile, shutil, subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -11,14 +11,17 @@ done=0
 total=sum(len(item['files']) for item in cfg['items'])
 
 def find_ffmpeg():
-    local=Path.home()/'AppData/Local/FATER/tools/imageio_ffmpeg/binaries'
-    return next(local.glob('ffmpeg*.exe'),None) or shutil.which('ffmpeg')
+    if sys.platform=='win32':
+        bundled=Path(__file__).resolve().parent/'tools'/'windows-x64'/'ffmpeg.exe'
+        return bundled if bundled.is_file() else None
+    return shutil.which('ffmpeg')
 
 def hardware_video(files,dest):
     ffmpeg=find_ffmpeg()
     if not ffmpeg:
-        print('Hardware encoding requires FFmpeg on PATH',flush=True)
+        print('Hardware encoder unavailable, using Blender',flush=True)
         return False
+    print('FATER FFmpeg',ffmpeg,flush=True)
     width,height=cfg['size']
     rate=Fraction(cfg['fps']/cfg['fps_base']).limit_denominator(100000)
     aspect=Fraction(cfg['aspect'][0]/cfg['aspect'][1]).limit_denominator(10000)

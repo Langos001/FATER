@@ -9,3 +9,7 @@
 !/more_dads.py
 __pycache__/
 done*.png
+
+/FATER/tools/*/ffmpeg
+/FATER/tools/*/ffmpeg.exe
+!/build_fater.py
