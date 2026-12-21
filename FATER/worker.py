@@ -170,6 +170,55 @@ def select_tile(s,enabled):
     print('Auto tile',size,'prior seconds',tile_history.times,flush=True)
     return size
 
+def draw_topology(group,camera,span,frame):
+    """Draw one Grease Pencil stroke per evaluated mesh edge, before triangulation."""
+    import numpy as np
+    ink=D.materials.new('Topology ink')
+    D.materials.create_gpencil_data(ink)
+    ink.grease_pencil.color=(0.003,0.003,0.003,1)
+    graph=bpy.context.evaluated_depsgraph_get()
+    drawings={}
+    pending=[]
+    for obj in list(group.objects):
+        if obj.type!='MESH' or (obj.particle_systems and not obj.show_instancer_for_render):
+            continue
+        ev=obj.evaluated_get(graph)
+        mesh=ev.data
+        count=len(mesh.edges)
+        if not count:
+            continue
+        matrix=ev.matrix_world.copy()
+        scale=max(1e-8,max(matrix.to_scale()))
+        key=(obj.data if obj.get('mp_particle') else mesh,scale)
+        if key not in drawings:
+            gp=D.grease_pencils.new('Topology')
+            gp.stroke_depth_order='3D'
+            gp.materials.append(ink)
+            layer=gp.layers.new('Edges',set_active=True)
+            layer.use_lights=False
+            drawing=layer.frames.new(frame).drawing
+            drawing.add_strokes([2]*count)
+            vertices=np.empty((len(mesh.vertices),3),dtype=np.float32)
+            edges=np.empty(count*2,dtype=np.int32)
+            mesh.vertices.foreach_get('co',vertices.ravel())
+            mesh.edges.foreach_get('vertices',edges)
+            attrs=drawing.attributes
+            attrs['position'].data.foreach_set('vector',vertices[edges].ravel())
+            for name,value in [('radius',span*.0016/scale),('opacity',1.0)]:
+                attr=attrs.get(name) or attrs.new(name,'FLOAT','POINT')
+                attr.data.foreach_set('value',np.full(count*2,value,dtype=np.float32))
+            drawing.tag_positions_changed()
+            drawings[key]=gp
+        pending.append((drawings[key],matrix))
+    # Small depth bias keeps coplanar strokes visible. The clay mesh hides back edges.
+    bias=camera.matrix_world.to_quaternion() @ Vector((0,0,span*.0008))
+    for gp,matrix in pending:
+        lines=D.objects.new('Topology',gp)
+        matrix.translation+=bias
+        lines.matrix_world=matrix
+        group.objects.link(lines)
+
+
 def run():
     global job_tile,cycles_seconds
     s=D.scenes.new('Studio')
@@ -251,8 +300,6 @@ def run():
                 if key in groups:
                     groups[key].objects.link(obj)
     clay=material('Porcelain',(.72,.72,.72))
-    black=material('Lines',(.003,.003,.003))
-    black.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=0
     cache={}
     shaders={}
     particle_data={}
@@ -297,14 +344,6 @@ def run():
                             settings=mod.particle_system.settings
                             if settings.type=='HAIR' and settings.render_type=='PATH':
                                 mod.show_render=mod.show_viewport=False
-                    dup.data.materials.append(black)
-                    wire=dup.modifiers.new('Topology','WIREFRAME')
-                    wire.use_replace=False
-                    wire.offset=0.65
-                    wire.use_even_offset=False
-                    wire.use_boundary=True
-                    wire.material_offset=len(dup.data.materials)-1
-                    wire.thickness=span*.0016
                 continue
             if o.get('mp_particle'):
                 pair=(o.data,k)
@@ -312,20 +351,10 @@ def run():
                     data=o.data.copy()
                     data.materials.clear()
                     data.materials.append(clay)
-                    if k=='Wireframe':
-                        data.materials.append(black)
                     particle_data[pair]=data
                 dup=D.objects.new(k,particle_data[pair])
                 dup.matrix_world=o.matrix_world
                 groups[k].objects.link(dup)
-                if k=='Wireframe':
-                    wire=dup.modifiers.new('Topology','WIREFRAME')
-                    wire.use_replace=False
-                    wire.offset=0.65
-                    wire.use_even_offset=False
-                    wire.use_boundary=True
-                    wire.material_offset=1
-                    wire.thickness=span*.0016/max(1e-8,max(map(abs,dup.scale)))
                 continue
             mesh=o.data.copy()
             mesh.materials.clear()
@@ -335,15 +364,8 @@ def run():
             mesh.transform(o.matrix_world)
             if o.matrix_world.is_negative:
                 mesh.flip_normals()
-            if k=='Wireframe':
-                mesh.materials.append(black)
-                w=dup.modifiers.new('Topology','WIREFRAME')
-                w.use_replace=False
-                w.offset=0.65
-                w.use_even_offset=False
-                w.use_boundary=True
-                w.material_offset=1
-                w.thickness=span*.0016
+    if 'Wireframe' in groups:
+        draw_topology(groups['Wireframe'],cam,span,s.frame_current)
     if 'Viewport' in keys:
         from viewport import render_viewport
         render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))
@@ -354,6 +376,8 @@ def run():
         l=s.view_layers.new(k) if layers else s.view_layers[0]
         l.name=k
         layers[k]=l
+        if k=='Wireframe':
+            l.use_pass_z=True
         for other in groups.values():
             if other!=col:
                 l.layer_collection.children[other.name].exclude=True
@@ -470,7 +494,7 @@ if animation:
         bounds=[Vector(v) for v in itertools.product(*zip(low,high))]
 
 def generated_ids():
-    return {item for kind in ('scenes','collections','objects','meshes','hair_curves','curves','materials',
+    return {item for kind in ('scenes','collections','objects','meshes','hair_curves','grease_pencils','curves','materials',
             'node_groups','lights','cameras','worlds') for item in getattr(D,kind)}
 
 for number,frame in enumerate(frames,1):

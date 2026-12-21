@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.18.0](https://github.com/Langos001/FATER/releases/tag/v1.18.0)
+
+Switched Wireframe to Grease Pencil strokes along evaluated mesh edges.
+
 ### [1.17.2](https://github.com/Langos001/FATER/releases/tag/v1.17.2)
 
 Aligned wireframe offsets for particle systems and regular meshes to reduce spikes.
