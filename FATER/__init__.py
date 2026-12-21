@@ -4,7 +4,7 @@ import bpy, json, os, subprocess, tempfile, re, sys
 from pathlib import Path
 from bpy.props import BoolProperty, StringProperty, IntProperty, FloatProperty, PointerProperty, EnumProperty
 from time import monotonic
-from . import flame
+from . import flame, backgrounds
 
 passes = ['Combined','Clay','Wireframe','Viewport','Color','Metallic','Roughness','Normal','UV']
 job = None
@@ -223,6 +223,7 @@ class StudioSettings(bpy.types.PropertyGroup):
     wireframe_thickness: FloatProperty(name="Wireframe thickness",default=0.65,min=0.01,soft_max=2.0,
         precision=2,step=5,description="Preferred line weight. Screen-space limits keep distant lines visible and close lines thin")
     alpha: BoolProperty(name="Transparent background",default=True)
+    backgrounds.properties(__annotations__,passes)
     grid: BoolProperty(name="Viewport grid and rig",default=True)
     for key in passes:
         __annotations__[key.lower()] = BoolProperty(name=key,default=True)
@@ -408,6 +409,7 @@ class STUDIO_OT_render(bpy.types.Operator):
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
             cfg['wireframe_thickness']=p.wireframe_thickness
+            cfg['backgrounds']=backgrounds.settings(p,keys)
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
@@ -550,7 +552,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
             g.prop(p,key.lower())
         if p.viewport:
             b.prop(p,'grid')
-        section("Background",'WORLD').prop(p,'alpha')
+        backgrounds.draw(section("Background",'WORLD'),p,passes)
         override=section("Render Override",'OPTIONS')
         override.prop(p,'quality',text='Quality')
         override.prop(p,'samples')
@@ -609,7 +611,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
-classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_OT_capture,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
+classes=(StudioSettings,*backgrounds.classes,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_OT_capture,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
     global tile_tests
     tile_tests=load_tests()

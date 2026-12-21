@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.21.0](https://github.com/Langos001/FATER/releases/tag/v1.21.0)
+
+Added global and per-pass backgrounds, four built-in presets and saved pass selections.
+
 ### [1.20.1](https://github.com/Langos001/FATER/releases/tag/v1.20.1)
 
 Restored the World background in Combined and Clay when transparency is disabled.

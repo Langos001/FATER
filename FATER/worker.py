@@ -12,6 +12,13 @@ base=Path(sys.argv[-1])
 cfg=json.loads((base/'job.json').read_text(encoding='utf8'))
 out=Path(cfg['out'])
 keys=cfg['keys']
+backgrounds=cfg['backgrounds']
+def mode_for(key):
+    mode=backgrounds[key][0]
+    return 'WORLD' if mode=='AUTO' and key in ('Combined','Clay') else mode
+
+def needs_alpha(key):
+    return mode_for(key)!='AUTO'
 D=bpy.data
 bpy.ops.wm.open_mainfile(filepath=str(base/'source.blend'),load_ui=False,use_scripts=False)
 src=D.scenes[cfg['scene']]
@@ -52,7 +59,7 @@ def collect():
         raise ValueError('No renderable geometry in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
-        print(export_uv(meshes,destination('UV'),4096,cfg['alpha'],use_gpu=use_gpu,cache=uv_cache),flush=True)
+        print(export_uv(meshes,destination('UV'),4096,needs_alpha('UV'),use_gpu=use_gpu,cache=uv_cache),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
@@ -259,6 +266,79 @@ def draw_topology(group,camera,scene,thickness):
         group.objects.link(lines)
 
 
+def finish_backgrounds(studio,direct_world):
+    """Composite only explicit overrides. Keep native transparent PNGs untouched."""
+    import numpy as np
+    pending=[k for k in keys if mode_for(k)=='SOLID' or
+             (mode_for(k)=='WORLD' and not (direct_world and k in ('Combined','Clay')))]
+    if not pending or cfg.get('calibrate'):
+        return
+    output=D.scenes.new('Background output')
+    output.view_settings.view_transform='Standard'
+    fmt=output.render.image_settings
+    fmt.file_format='PNG'
+    fmt.color_mode='RGB'
+    fmt.color_depth='16'
+    plate=None
+    def pixels(path):
+        image=D.images.load(str(path),check_existing=False)
+        try:
+            w,h=image.size
+            rgba=np.empty((h,w,4),dtype=np.float32)
+            image.pixels.foreach_get(rgba.ravel())
+            return rgba
+        finally:
+            D.images.remove(image)
+    if any(mode_for(k)=='WORLD' for k in pending):
+        sky=D.scenes.new('Studio world')
+        sky.world=studio.world
+        sky.collection.objects.link(studio.camera)
+        sky.camera=studio.camera
+        sky.frame_set(studio.frame_current)
+        sky.render.engine='CYCLES'
+        sky.cycles.device=studio.cycles.device
+        sky.cycles.samples=1
+        sky.cycles.use_denoising=False
+        for field in ('resolution_x','resolution_y','resolution_percentage','pixel_aspect_x','pixel_aspect_y'):
+            setattr(sky.render,field,getattr(studio.render,field))
+        for field in ('view_transform','look','exposure','gamma'):
+            setattr(sky.view_settings,field,getattr(studio.view_settings,field))
+        sky.render.image_settings.file_format='PNG'
+        sky.render.image_settings.color_depth='16'
+        sky.render.filepath='//world.png'
+        if 'FINISHED' not in bpy.ops.render.render(scene=sky.name,write_still=True):
+            raise RuntimeError('World background render cancelled')
+        plate=pixels(base/'world.png')
+        D.scenes.remove(sky)
+    for key in pending:
+        path=destination(key)
+        rgba=pixels(path)
+        h,w=rgba.shape[:2]
+        solid=np.asarray(backgrounds[key][1],dtype=np.float32)
+        world=mode_for(key)=='WORLD'
+        if world:
+            ph,pw=plate.shape[:2]
+            scale=min(ph/h,pw/w)
+            xs=np.clip(((np.arange(w)+.5-w/2)*scale+pw/2).astype(int),0,pw-1)
+        # PNG inputs have straight alpha. Blend in linear space in bounded strips.
+        for y in range(0,h,128):
+            block=rgba[y:y+128]
+            bg=solid
+            if world:
+                ys=np.clip(((np.arange(y,y+len(block))+.5-h/2)*scale+ph/2).astype(int),0,ph-1)
+                bg=plate[ys[:,None],xs,:3]
+            a=block[:,:,3:]
+            block[:,:,:3]=block[:,:,:3]*a+bg*(1-a)
+            a[:]=1
+        result=D.images.new('Background',w,h,alpha=True,float_buffer=True)
+        try:
+            result.pixels.foreach_set(rgba.ravel())
+            result.save_render(str(path),scene=output)
+        finally:
+            D.images.remove(result)
+        del rgba
+    D.scenes.remove(output)
+
 def run():
     global job_tile,cycles_seconds
     s=D.scenes.new('Studio')
@@ -267,7 +347,7 @@ def run():
     r.resolution_x=src.render.resolution_x
     r.resolution_y=src.render.resolution_y
     r.resolution_percentage=src.render.resolution_percentage
-    r.film_transparent=cfg['alpha']
+    r.film_transparent=True
     if cfg.get('mode')=='CURRENT':
         for name in ('samples','max_bounces','diffuse_bounces','glossy_bounces','transmission_bounces',
                      'transparent_max_bounces','volume_bounces','use_adaptive_sampling','adaptive_threshold',
@@ -328,6 +408,11 @@ def run():
     maps=[k for k in keys if k in ('Color','Normal','Metallic','Roughness')]
     native=maps if enabled or fast else []
     shared=maps if not native else []
+    beauty=[k for k in ('Combined','Clay') if k in keys]
+    direct_world=(bool(beauty) and not shared and all(mode_for(k)=='WORLD' for k in beauty)
+                  and not any(needs_alpha(k) for k in maps)
+                  and not any(mode_for(k)=='WORLD' for k in keys if k not in beauty))
+    r.film_transparent=not direct_world
     for k in ('Surface','Clay','Wireframe',*native):
         if (k=='Surface' and ('Combined' in keys or shared)) or k in keys:
             groups[k]=D.collections.new('Studio '+k)
@@ -408,7 +493,7 @@ def run():
     if 'Wireframe' in groups:
         from viewport import render_wire_overlay
         try:
-            render_wire_overlay(s,groups['Wireframe'],cfg,destination('Wireframe'))
+            render_wire_overlay(s,groups['Wireframe'],dict(cfg,alpha=needs_alpha('Wireframe')),destination('Wireframe'))
         except Exception as exc:
             print('Viewport overlay unavailable, using Grease Pencil:',repr(exc),flush=True)
             draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])
@@ -417,8 +502,9 @@ def run():
             native_wire=True
     if 'Viewport' in keys:
         from viewport import render_viewport
-        render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))
+        render_viewport(s,meshes,bones,center,span,dict(cfg,alpha=needs_alpha('Viewport')),destination('Viewport'))
     if not groups:
+        finish_backgrounds(s,False)
         return
     layers={}
     for k,col in groups.items():
@@ -449,11 +535,12 @@ def run():
     f=c.nodes.new('CompositorNodeOutputFile')
     f.directory='//'
     f.file_name='result_'
-    def fmt(settings):
+    def fmt(settings,key=None):
         settings.media_type='IMAGE'
         settings.file_format='PNG'
-        settings.color_mode='RGBA' if cfg['alpha'] else 'RGB'
-    fmt(f.format)
+        opaque=key and (not needs_alpha(key) or (direct_world and key in beauty))
+        settings.color_mode='RGB' if opaque else 'RGBA'
+    fmt(f.format,beauty[0] if beauty else None)
     link=c.links.new
     for index,k in enumerate(layers):
         node=c.nodes.new('CompositorNodeRLayers')
@@ -465,7 +552,7 @@ def run():
             item=f.file_output_items.new('RGBA',label)
             if k in native:
                 item.override_node_format=True
-                fmt(item.format)
+                fmt(item.format,label)
                 item.format.color_management='OVERRIDE'
                 item.format.view_settings.view_transform='Standard' if k=='Color' else 'Raw'
             link(node.outputs['Image'],f.inputs[label])
@@ -473,7 +560,7 @@ def run():
             for key in shared:
                 i=f.file_output_items.new('RGBA',key)
                 i.override_node_format=True
-                fmt(i.format)
+                fmt(i.format,key)
                 i.format.color_management='OVERRIDE'
                 i.format.view_settings.view_transform='Standard' if key=='Color' else 'Raw'
                 a=c.nodes.new('CompositorNodeSetAlpha')
@@ -517,6 +604,7 @@ def run():
     for key in keys:
         if key not in ('UV','Viewport') and not (key=='Wireframe' and native_wire):
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
+    finish_backgrounds(s,direct_world)
 
 if animation:
     for key in keys:
@@ -556,8 +644,10 @@ for number,frame in enumerate(frames,1):
             D.scenes[cfg['studio']].frame_set(frame)
         original=generated_ids()
     collect()
-    if keys!=['UV']:
+    if keys!=['UV'] or mode_for('UV')=='WORLD':
         run()
+    else:
+        finish_backgrounds(None,False)
     if number<len(frames):
         win.scene=src
         win.view_layer=src.view_layers[cfg['layer']]
