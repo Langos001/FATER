@@ -3,7 +3,8 @@ import sys,json,bpy,shutil,platform
 from pathlib import Path
 from time import monotonic
 from mathutils import Vector
-sys.path.insert(0,str(Path(__file__).parent))
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0,str(Path(__file__).parent))
 from uv import export_uv
 from strand_geometry import subjects_for_frame, particle_instances
 from tiling import TileHistory, candidates
@@ -29,7 +30,22 @@ win.view_layer=src.view_layers[cfg['layer']]
 animation=cfg['animation']
 frames=range(src.frame_start,src.frame_end+1,src.frame_step) if animation else [src.frame_current]
 bounds=None
-uv_cache={} if animation and 'UV' in keys and len(frames)>1 else None
+uv_cache=globals().get('shared_uv_cache',{} if animation else None)
+uv_task=None
+
+def schedule_uv(encode):
+    global uv_task
+    from concurrent.futures import ThreadPoolExecutor
+    pool=ThreadPoolExecutor(max_workers=1)
+    uv_task=(pool,pool.submit(encode))
+
+def finish_uv():
+    global uv_task
+    if uv_task:
+        pool,task=uv_task
+        uv_task=None
+        pool.shutdown(wait=True)
+        task.result()
 tile_history=None
 job_tile=None
 cycles_seconds=0.0
@@ -60,7 +76,8 @@ def collect():
         raise ValueError('No renderable geometry in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
-        print(export_uv(meshes,destination('UV'),4096,True,use_gpu=use_gpu,cache=uv_cache,solid=solid_color('UV')),flush=True)
+        print(export_uv(meshes,destination('UV'),4096,True,use_gpu=use_gpu,cache=uv_cache,
+                        solid=solid_color('UV'),submit=schedule_uv if len(keys)>1 else None),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
@@ -163,7 +180,7 @@ def select_tile(s,enabled):
     r=s.render
     width,height=(max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y))
     devices=sorted(d.id for d in prefs.devices if d.use and d.type in (backend,'CPU')) if backend else []
-    passes=sorted(k for k in keys if k not in ('UV','Viewport'))
+    passes=sorted(k for k in keys if k not in ('UV','Viewport','Wireframe'))
     if not passes:
         return 512
     profile=(bpy.app.version,platform.machine(),platform.processor(),backend,devices,r.threads,r.compositor_device,
@@ -270,6 +287,7 @@ def draw_topology(group,camera,scene,thickness):
 def finish_backgrounds(studio,manual=()):
     """Composite only explicit overrides. Keep native transparent PNGs untouched."""
     import numpy as np
+    finish_uv()
     pending=[k for k in keys if k in manual or (mode_for(k)!='TRANSPARENT' and solid_color(k) is None)]
     if not pending or cfg.get('calibrate'):
         return
@@ -505,6 +523,9 @@ def run():
                         shaders[pair]=map_shader(*pair)
                     slot.link='OBJECT'
                     slot.material=shaders[pair]
+        # Both views consume the same evaluated porcelain mesh this frame.
+        # Keep separate objects so collection visibility stays independent.
+        mesh=None
         for k in ('Clay','Wireframe'):
             if k not in groups:
                 continue
@@ -527,7 +548,7 @@ def run():
                                 mod.show_render=mod.show_viewport=False
                 continue
             if o.get('mp_particle'):
-                pair=(o.data,k)
+                pair=o.data
                 if pair not in particle_data:
                     data=o.data.copy()
                     data.materials.clear()
@@ -537,19 +558,20 @@ def run():
                 dup.matrix_world=o.matrix_world
                 groups[k].objects.link(dup)
                 continue
-            mesh=o.data.copy()
-            mesh.materials.clear()
-            mesh.materials.append(clay)
+            if mesh is None:
+                mesh=o.data.copy()
+                mesh.materials.clear()
+                mesh.materials.append(clay)
+                mesh.transform(o.matrix_world)
+                if o.matrix_world.is_negative:
+                    mesh.flip_normals()
             dup=D.objects.new(k,mesh)
             groups[k].objects.link(dup)
-            mesh.transform(o.matrix_world)
-            if o.matrix_world.is_negative:
-                mesh.flip_normals()
     native_wire=False
     if 'Wireframe' in groups:
         from viewport import render_wire_overlay
         try:
-            render_wire_overlay(s,groups['Wireframe'],dict(cfg,alpha=True,solid=solid_color('Wireframe')),destination('Wireframe'))
+            render_wire_overlay(s,groups['Wireframe'],dict(cfg,alpha=True,use_gpu=use_gpu,solid=solid_color('Wireframe')),destination('Wireframe'))
         except Exception as exc:
             print('Viewport overlay unavailable, using Grease Pencil:',repr(exc),flush=True)
             draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])

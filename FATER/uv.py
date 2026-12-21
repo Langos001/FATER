@@ -205,7 +205,7 @@ def _png(path, canvas, reach, border, transparent, solid=None):
         chunk(b"IEND", b"")
 
 
-def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=None, solid=None):
+def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=None, solid=None, submit=None):
     """Write all unique mesh layouts to one square PNG and return a status line."""
     meshes = list(dict.fromkeys(o.data for o in objects
                                 if o.type == "MESH" and len(o.data.polygons)))
@@ -264,9 +264,15 @@ def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=No
             _draw(canvas, edges, reach)
     if not canvas.any():
         raise ValueError("UV layout has no visible edges")
-    _png(filepath, canvas, reach, border, transparent, solid)
-    if signature is not None and filepath.stat().st_size <= 16 * 1024**2:
-        cache.update(signature=signature, png=filepath.read_bytes())
+    # Only plain arrays, paths and encoded bytes cross the thread boundary.
+    def encode():
+        _png(filepath, canvas, reach, border, transparent, solid)
+        if signature is not None and filepath.stat().st_size <= 16 * 1024**2:
+            cache.update(signature=signature, png=filepath.read_bytes())
+    if submit:
+        submit(encode)
+    else:
+        encode()
     info = [f"UV layouts: {len(meshes)}"]
     if previews:
         info.append(f"{previews} box previews (missing or invalid UVs)")

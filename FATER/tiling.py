@@ -16,6 +16,8 @@ def candidates(width, height, gpu, fast):
     sizes = (512, 256, 1024)
     if gpu:
         sizes = (1024, 512, 2048) if fast else (512, 1024, 2048)
+        if width*height>=3840*2160:
+            sizes=(2048,1024,512)
     return list(dict.fromkeys(min(full, size) for size in sizes))
 
 
@@ -43,7 +45,6 @@ class TileHistory:
                     self.times[size] = values[-5:]
 
     def choose(self, animation):
-        # Never spend an entire animation testing an unmeasured alternative.
         if not animation:
             for size in self.sizes:
                 if size not in self.times:

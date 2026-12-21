@@ -104,6 +104,35 @@ def add_overlays(collection, objects, camera, bones, center, span):
 
 
 
+def _wire_resolver(width,height,factor):
+    """Reduce RGBA8 samples on-device, keeping integer sums exact."""
+    import gpu
+    import numpy as np
+    info=gpu.types.GPUShaderCreateInfo()
+    info.sampler(0,'FLOAT_2D','inputTex')
+    info.image(0,'RGBA32F','FLOAT_2D','sums',qualifiers={'WRITE'})
+    info.local_group_size(16,16)
+    info.compute_source("""
+        void main() {
+            ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+            if (any(greaterThanEqual(p,imageSize(sums)))) return;
+            vec4 value=vec4(0.0);
+            for(int j=0;j<FACTOR;j++)
+                for(int i=0;i<FACTOR;i++)
+                    value+=round(texelFetch(inputTex,p*FACTOR+ivec2(i,j),0)*255.0);
+            imageStore(sums,p,value);
+        }
+    """.replace('FACTOR',str(factor)))
+    shader=gpu.shader.create_from_info(info)
+    texture=gpu.types.GPUTexture((width,height),format='RGBA32F')
+    def resolve(buffer):
+        shader.bind()
+        shader.uniform_sampler('inputTex',buffer.texture_color)
+        shader.image('sums',texture)
+        gpu.compute.dispatch(shader,(width+15)//16,(height+15)//16,1)
+        return np.asarray(texture.read()).reshape(height,width,4)
+    return resolve
+
 def render_wire_overlay(studio, collection, cfg, filepath):
     """Capture Blender's Solid viewport with the native Wireframe overlay."""
     import gpu
@@ -163,7 +192,14 @@ def render_wire_overlay(studio, collection, cfg, filepath):
             tw,th=min(w,3072//factor),min(h,2304//factor)
             width,height=tw*factor,th*factor
             buffer=gpu.types.GPUOffScreen(width,height)
+            resolve=None
+            if cfg.get('use_gpu'):
+                try:
+                    resolve=_wire_resolver(tw,th,factor)
+                except Exception as exc:
+                    print('Using CPU wire reduction:',exc,flush=True)
             def capture():
+                nonlocal resolve
                 result=np.empty((h,w,4),dtype=np.float32)
                 for y in range(0,h,th):
                     for x in range(0,w,tw):
@@ -172,14 +208,23 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                         crop[0][3],crop[1][3]=(w-2*x)/tw-1,(h-2*y)/th-1
                         buffer.draw_view3d(scene,ctx.view_layer,space,region,view,crop @ projection,
                             do_color_management=False,draw_background=False)
+                        tile=result[y:y+th,x:x+tw]
+                        rows,cols=tile.shape[:2]
+                        if resolve:
+                            try:
+                                tile[:]=resolve(buffer)[:rows,:cols]
+                                tile/=factor*factor
+                                tile/=255
+                                continue
+                            except Exception as exc:
+                                print('Using CPU wire reduction:',exc,flush=True)
+                                resolve=None
                         with buffer.bind():
                             data=gpu.state.active_framebuffer_get().read_color(0,0,width,height,4,0,'UBYTE')
                             samples=np.asarray(data).reshape(height,width,4)
-                            tile=result[y:y+th,x:x+tw]
                             # Accumulate only the visible tile. Up to nine byte
                             # samples sum exactly in float32, including alpha.
                             tile.fill(0)
-                            rows,cols=tile.shape[:2]
                             for j in range(factor):
                                 for i in range(factor):
                                     tile+=samples[j:rows*factor:factor,i:cols*factor:factor]
@@ -187,6 +232,7 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                             tile/=255
                 return result
             rgba=capture()
+            print('Wire reduction','GPU' if resolve else 'CPU',flush=True)
             # Recover black line cores after supersampling without darkening the solid.
             ov.show_wireframes=False
             solid=capture()

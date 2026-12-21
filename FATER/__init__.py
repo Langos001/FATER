@@ -4,7 +4,7 @@ import bpy, json, os, subprocess, tempfile, re, sys, tomllib
 from pathlib import Path
 from bpy.props import BoolProperty, StringProperty, IntProperty, FloatProperty, PointerProperty, EnumProperty
 from time import monotonic
-from . import flame, backgrounds
+from . import flame, backgrounds, render_session
 
 passes = ['Combined','Clay','Wireframe','Viewport','Color','Metallic','Roughness','Normal','UV']
 job = None
@@ -251,11 +251,19 @@ def rock_chair():
 
 def launch_render(base, cpu=False):
     cmd=[bpy.app.binary_path,'-b','--factory-startup','--disable-autoexec','--python-exit-code','1']
+    settings=json.loads((base/'job.json').read_text(encoding='utf8'))
     if sys.platform!='darwin':
-        settings=json.loads((base/'job.json').read_text(encoding='utf8'))
         api=settings['graphics'] if settings['mode']=='CURRENT' else 'vulkan'
         cmd.extend(['--gpu-backend','opengl' if cpu or settings['mode']=='CPU' else api])
-    cmd.extend(['--log','render','--log-level','info','-P',str(Path(__file__).with_name('worker.py')),'--'])
+    cmd.extend(['--log','render','--log-level','info','-P'])
+    if not (cpu or settings['animation'] or settings['calibrate']):
+        try:
+            return render_session.launch(cmd+[str(Path(__file__).with_name('render_session.py'))],base,folder/'render.log')
+        except OSError:
+            render_session.shutdown()
+    else:
+        render_session.shutdown()
+    cmd.extend([str(Path(__file__).with_name('worker.py')),'--'])
     if cpu:
         cmd.append('--fater-cpu')
     cmd.append(str(base))
@@ -635,6 +643,9 @@ def unregister():
         job[0].terminate()
         job[0].wait()
         poll_job()
+    render_session.shutdown()
+    if bpy.app.timers.is_registered(render_session.expire):
+        bpy.app.timers.unregister(render_session.expire)
     if bpy.app.timers.is_registered(poll_job):
         bpy.app.timers.unregister(poll_job)
     if bpy.app.timers.is_registered(rock_chair):

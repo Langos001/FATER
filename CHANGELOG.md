@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.23.0](https://github.com/Langos001/FATER/releases/tag/v1.23.0)
+
+Reused the Blender worker for consecutive stills, overlapped UV encoding with rendering and added GPU wire reduction. Fixed tile calibration lookup.
+
 ### [1.22.2](https://github.com/Langos001/FATER/releases/tag/v1.22.2)
 
 Displayed the installed version in the panel header using the extension manifest.
