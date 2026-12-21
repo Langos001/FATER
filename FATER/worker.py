@@ -280,6 +280,8 @@ def run():
         for k in ('Clay','Wireframe'):
             if k not in groups:
                 continue
+            if k=='Wireframe' and o.type=='CURVES':
+                continue
             if o.type=='CURVES' or o.particle_systems:
                 dup=o.copy()
                 dup.data=o.data.copy()
@@ -289,6 +291,12 @@ def run():
                     slot.material=clay
                 groups[k].objects.link(dup)
                 if k=='Wireframe' and o.type=='MESH':
+                    # Suppress legacy strands only on this layer's emitter copy.
+                    for mod in dup.modifiers:
+                        if mod.type=='PARTICLE_SYSTEM' and mod.particle_system:
+                            settings=mod.particle_system.settings
+                            if settings.type=='HAIR' and settings.render_type=='PATH':
+                                mod.show_render=mod.show_viewport=False
                     dup.data.materials.append(black)
                     wire=dup.modifiers.new('Topology','WIREFRAME')
                     wire.use_replace=False

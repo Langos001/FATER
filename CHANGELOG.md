@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.17.1](https://github.com/Langos001/FATER/releases/tag/v1.17.1)
+
+Excluded non-mesh strands from Wireframe while keeping emitter meshes and mesh particles visible.
+
 ### [1.17.0](https://github.com/Langos001/FATER/releases/tag/v1.17.0)
 
 Added hair, fur and mesh particle support to studio previews and render passes.
