@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.22.2](https://github.com/Langos001/FATER/releases/tag/v1.22.2)
+
+Displayed the installed version in the panel header using the extension manifest.
+
 ### [1.22.1](https://github.com/Langos001/FATER/releases/tag/v1.22.1)
 
 Reduced memory copies when averaging supersampled Wireframe pixels.

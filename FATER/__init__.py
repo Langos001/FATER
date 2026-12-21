@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing."""
-import bpy, json, os, subprocess, tempfile, re, sys
+import bpy, json, os, subprocess, tempfile, re, sys, tomllib
 from pathlib import Path
 from bpy.props import BoolProperty, StringProperty, IntProperty, FloatProperty, PointerProperty, EnumProperty
 from time import monotonic
@@ -529,8 +529,11 @@ class STUDIO_OT_stop(bpy.types.Operator):
             job[0].terminate()
         return {'FINISHED'}
 
+with Path(__file__).with_name('blender_manifest.toml').open('rb') as manifest:
+    VERSION=tomllib.load(manifest)['version']
+
 class STUDIO_PT_panel(bpy.types.Panel):
-    bl_label="FATER (Fast Technical Render)"
+    bl_label=f"FATER (Fast Technical Render) {VERSION}"
     bl_idname="STUDIO_PT_presentation"
     bl_space_type='VIEW_3D'
     bl_region_type='UI'
