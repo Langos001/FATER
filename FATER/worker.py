@@ -269,7 +269,7 @@ def draw_topology(group,camera,scene,thickness):
 def finish_backgrounds(studio,direct_world):
     """Composite only explicit overrides. Keep native transparent PNGs untouched."""
     import numpy as np
-    pending=[k for k in keys if mode_for(k)=='SOLID' or
+    pending=[k for k in keys if mode_for(k) in ('SOLID','IMAGE') or
              (mode_for(k)=='WORLD' and not (direct_world and k in ('Combined','Clay')))]
     if not pending or cfg.get('calibrate'):
         return
@@ -286,6 +286,10 @@ def finish_backgrounds(studio,direct_world):
             w,h=image.size
             rgba=np.empty((h,w,4),dtype=np.float32)
             image.pixels.foreach_get(rgba.ravel())
+            # Blender's floating-point buffers already have associated alpha.
+            if image.is_float and image.alpha_mode in ('STRAIGHT','PREMUL'):
+                alpha=rgba[:,:,3:]
+                np.divide(rgba[:,:,:3],alpha,out=rgba[:,:,:3],where=alpha>0)
             return rgba
         finally:
             D.images.remove(image)
@@ -310,12 +314,33 @@ def finish_backgrounds(studio,direct_world):
             raise RuntimeError('World background render cancelled')
         plate=pixels(base/'world.png')
         D.scenes.remove(sky)
+    last_image=None
+    photo=None
     for key in pending:
         path=destination(key)
         rgba=pixels(path)
         h,w=rgba.shape[:2]
         solid=np.asarray(backgrounds[key][1],dtype=np.float32)
         world=mode_for(key)=='WORLD'
+        custom=mode_for(key)=='IMAGE'
+        fmt.color_mode='RGBA' if custom else 'RGB'
+        if custom:
+            source=cfg['background_images'][key]
+            if source!=last_image:
+                photo=pixels(source)
+                if not photo.size:
+                    raise ValueError(f'Cannot decode background image: {source}')
+                photo[:,:,:3]*=photo[:,:,3:]
+                last_image=source
+            ph,pw=photo.shape[:2]
+            scale=min(ph/h,pw/w)
+            # Interpolate premultiplied samples so transparent borders stay clean.
+            def coords(start,end,size,limit):
+                pos=np.clip((np.arange(start,end,dtype=np.float32)+.5-size/2)*scale+(limit-1)/2,0,limit-1)
+                lo=pos.astype(np.int32)
+                return lo,np.minimum(lo+1,limit-1),(pos-lo).astype(np.float32)
+            x0,x1,tx=coords(0,w,w,pw)
+            tx=tx[None,:,None]
         if world:
             ph,pw=plate.shape[:2]
             scale=min(ph/h,pw/w)
@@ -328,6 +353,15 @@ def finish_backgrounds(studio,direct_world):
                 ys=np.clip(((np.arange(y,y+len(block))+.5-h/2)*scale+ph/2).astype(int),0,ph-1)
                 bg=plate[ys[:,None],xs,:3]
             a=block[:,:,3:]
+            if custom:
+                y0,y1,ty=coords(y,y+len(block),h,ph)
+                ty=ty[:,None,None]
+                top=photo[y0[:,None],x0]*(1-tx)+photo[y0[:,None],x1]*tx
+                bottom=photo[y1[:,None],x0]*(1-tx)+photo[y1[:,None],x1]*tx
+                bg=top*(1-ty)+bottom*ty
+                block[:,:,:3]=block[:,:,:3]*a+bg[:,:,:3]*(1-a)
+                a[:]=a+bg[:,:,3:]*(1-a)
+                continue
             block[:,:,:3]=block[:,:,:3]*a+bg*(1-a)
             a[:]=1
         result=D.images.new('Background',w,h,alpha=True,float_buffer=True)

@@ -386,6 +386,8 @@ class STUDIO_OT_render(bpy.types.Operator):
             return {'CANCELLED'}
         tmp=tempfile.TemporaryDirectory(prefix='modelstudio_')
         try:
+            modes=backgrounds.settings(p,keys)
+            images={} if self.calibrate else backgrounds.images(p,modes)
             root=Path(bpy.data.filepath).parent if bpy.data.filepath else Path.home()
             dest=Path(bpy.path.abspath(p.path)) if p.path else root/'Presentation'
             name=bpy.path.clean_name(Path(bpy.data.filepath).stem or models[0].name)[:64] or 'Model'
@@ -409,7 +411,8 @@ class STUDIO_OT_render(bpy.types.Operator):
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
             cfg['wireframe_thickness']=p.wireframe_thickness
-            cfg['backgrounds']=backgrounds.settings(p,keys)
+            cfg['backgrounds']=modes
+            cfg['background_images']=images
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))

@@ -8,20 +8,29 @@ from bpy.props import StringProperty, EnumProperty, FloatVectorProperty, BoolPro
 MODES=[('WORLD','World','Studio world through the render camera'),
        ('TRANSPARENT','Transparent','Keep the alpha channel'),
        ('SOLID','Solid Color','Use a flat background color'),
-       ('AUTO','Auto','Use each pass’s original opaque background')]
+       ('AUTO','Auto','Use each pass’s original opaque background'),
+       ('IMAGE','Custom Image','Fill the frame with a centered image, cropping to fit')]
 LABELS={k:name for k,name,_ in MODES}
 COLOR=(.18,.18,.18)
 
 def color():
     return FloatVectorProperty(name='Background color',subtype='COLOR',size=3,min=0,max=1,default=COLOR)
 
+def image_path():
+    return StringProperty(name='Background image',subtype='FILE_PATH',description='Choose an image to fill the frame')
+
+def absolute(value):
+    return str(Path(bpy.path.abspath(value)).resolve()) if value else ''
+
 def properties(fields,passes):
+    fields['background_image']=image_path()
     fields['background_color']=color()
     fields['background_mode']=EnumProperty(name='All passes',items=MODES,default='TRANSPARENT')
     fields['show_backgrounds']=BoolProperty(name='Per pass')
     for key in passes:
         fields['bg_'+key]=EnumProperty(name=key,items=[('DEFAULT','All passes','Follow the common setting')]+MODES)
         fields['color_'+key]=color()
+        fields['image_'+key]=image_path()
 
 def common(p):
     if not p.is_property_set('background_mode') and not p.alpha:
@@ -37,6 +46,18 @@ def settings(p,keys):
         result[key]=[mode,list(rgb)]
     return result
 
+def images(p,settings):
+    result={}
+    for key,(mode,_) in settings.items():
+        if mode!='IMAGE':
+            continue
+        value=p.background_image if getattr(p,'bg_'+key)=='DEFAULT' else getattr(p,'image_'+key)
+        name=absolute(value)
+        if not name or not Path(name).is_file():
+            raise ValueError(f'{key}: choose an existing background image')
+        result[key]=name
+    return result
+
 def path():
     return Path(bpy.utils.user_resource('CONFIG'))/'fater_backgrounds.json'
 
@@ -49,7 +70,8 @@ def presets():
 
 def snapshot(p):
     from . import passes
-    return dict(mode=common(p),color=list(p.background_color),passes={
+    return dict(mode=common(p),color=list(p.background_color),image=absolute(p.background_image),
+        images={k:absolute(getattr(p,'image_'+k)) for k in passes},passes={
         k:[getattr(p,k.lower()),getattr(p,'bg_'+k),list(getattr(p,'color_'+k))] for k in passes})
 
 class FATER_OT_background(bpy.types.Operator):
@@ -72,7 +94,9 @@ class FATER_OT_background(bpy.types.Operator):
             return {'CANCELLED'}
         p.background_mode=data['mode']
         p.background_color=data['color']
+        p.background_image=data.get('image','')
         for k in passes:
+            setattr(p,'image_'+k,data.get('images',{}).get(k,''))
             enabled,mode,rgb=data['passes'][k]
             setattr(p,k.lower(),enabled)
             setattr(p,'bg_'+k,mode)
@@ -138,6 +162,8 @@ def draw(box,p,passes):
     row.operator('modelstudio.save_background',text='',icon='ADD')
     if common(p)=='SOLID':
         box.prop(p,'background_color',text='')
+    elif common(p)=='IMAGE':
+        box.prop(p,'background_image',text='')
     custom=any(getattr(p,'bg_'+k)!='DEFAULT' for k in passes)
     box.prop(p,'show_backgrounds',text='Per pass'+(' (custom)' if custom else ''),
              icon='TRIA_DOWN' if p.show_backgrounds else 'TRIA_RIGHT',emboss=False)
@@ -148,3 +174,5 @@ def draw(box,p,passes):
             row.prop(p,'bg_'+k,text='')
             if getattr(p,'bg_'+k)=='SOLID':
                 row.prop(p,'color_'+k,text='')
+            elif getattr(p,'bg_'+k)=='IMAGE':
+                box.prop(p,'image_'+k,text='')
