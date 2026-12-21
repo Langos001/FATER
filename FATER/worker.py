@@ -217,12 +217,22 @@ def draw_topology(group,camera,scene,thickness):
             mesh.vertices.foreach_get('co',vertices.ravel())
             mesh.edges.foreach_get('vertices',edges)
             attrs=drawing.attributes
-            attrs['position'].data.foreach_set('vector',vertices[edges].ravel())
             # Convert screen pixels back to local stroke radii at both endpoints.
             m=np.asarray(transform,dtype=np.float32)
             xyz=vertices @ m[:3,:3].T+m[:3,3]
             depths=np.maximum(-xyz[:,2],cam.data.clip_start)
             divisor=np.ones_like(depths) if ortho else depths
+            # Bias along each camera ray so off-axis strokes stay on their edges.
+            # A larger depth margin keeps antialiased strokes on sloped faces intact.
+            if not obj.get('mp_particle'):
+                delta=-xyz.copy()
+                if ortho:
+                    delta[:]=(0,0,1)
+                margin=np.minimum(2.0*divisor/pixels,.5*(depths-cam.data.clip_start))
+                delta*=(margin/divisor)[:,None]
+                inv=np.asarray(transform.inverted_safe().to_3x3(),dtype=np.float32)
+                vertices+=delta @ inv.T
+            attrs['position'].data.foreach_set('vector',vertices[edges].ravel())
             xy=xyz[:,:2]*focal/divisor[:,None]
             lengths=np.linalg.norm(xy[edges[::2]]-xy[edges[1::2]],axis=1)
             # Use neighboring edge spacing to soften dense topology.
@@ -232,15 +242,15 @@ def draw_topology(group,camera,scene,thickness):
             target=1.65*(thickness/.65)**.4*np.clip((spacing/15)**.08,.88,1.14)
             diameter=np.clip(np.minimum(target,spacing*.32),1.25,2.1)
             widths=diameter*divisor[edges]/(2*pixels*scale)
-            opacity=np.clip(spacing/4,.58,1)
+            opacity=np.full_like(widths,.9)
             for name,values in [('radius',widths),('opacity',opacity)]:
                 attr=attrs.get(name) or attrs.new(name,'FLOAT','POINT')
                 attr.data.foreach_set('value',values)
             drawing.tag_positions_changed()
             drawings[key]=gp
         # Keep the depth offset below one pixel even for widely spaced models.
-        center_depth=max(cam.data.clip_start,-(transform @ (sum(map(Vector,ev.bound_box),Vector())/8)).z)
-        matrix.translation+=forward*(.65*(1 if ortho else center_depth)/pixels)
+        if obj.get('mp_particle'):
+            matrix.translation+=forward*(.65*(1 if ortho else depth)/pixels)
         pending.append((drawings[key],matrix))
     # Small depth bias keeps coplanar strokes visible. The clay mesh hides back edges.
     for gp,matrix in pending:

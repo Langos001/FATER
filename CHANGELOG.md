@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.18.3](https://github.com/Langos001/FATER/releases/tag/v1.18.3)
+
+Improved stroke depth and opacity on curved, densely triangulated surfaces.
+
 ### [1.18.2](https://github.com/Langos001/FATER/releases/tag/v1.18.2)
 
 Adjusted stroke width and opacity for projected edge spacing and camera distance.
