@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.22.1](https://github.com/Langos001/FATER/releases/tag/v1.22.1)
+
+Reduced memory copies when averaging supersampled Wireframe pixels.
+
 ### [1.22.0](https://github.com/Langos001/FATER/releases/tag/v1.22.0)
 
 Moved solid backgrounds into the compositor and optimized UV and Wireframe output. Legacy solid blending remains available.

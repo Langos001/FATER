@@ -174,17 +174,33 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                             do_color_management=False,draw_background=False)
                         with buffer.bind():
                             data=gpu.state.active_framebuffer_get().read_color(0,0,width,height,4,0,'UBYTE')
-                            samples=np.asarray(data).reshape(th,factor,tw,factor,4)
-                            tile=samples.mean(axis=(1,3),dtype=np.float32)/255
-                            result[y:y+th,x:x+tw]=tile[:h-y,:w-x]
+                            samples=np.asarray(data).reshape(height,width,4)
+                            tile=result[y:y+th,x:x+tw]
+                            # Accumulate only the visible tile. Up to nine byte
+                            # samples sum exactly in float32, including alpha.
+                            tile.fill(0)
+                            rows,cols=tile.shape[:2]
+                            for j in range(factor):
+                                for i in range(factor):
+                                    tile+=samples[j:rows*factor:factor,i:cols*factor:factor]
+                            tile/=factor*factor
+                            tile/=255
                 return result
             rgba=capture()
             # Recover black line cores after supersampling without darkening the solid.
             ov.show_wireframes=False
             solid=capture()
-            ink=np.maximum(solid[:,:,:3]-rgba[:,:,:3],0)
             gain=factor*(1.15+.35*min(weight,1))
-            rgba[:,:,:3]=np.maximum(0,solid[:,:,:3]-gain*ink)
+            # Contiguous four-channel arithmetic avoids strided RGB temporaries.
+            coverage=rgba[:,:,3].copy()
+            np.subtract(solid,rgba,out=rgba)
+            np.maximum(rgba,0,out=rgba)
+            ink=rgba[:,:,:3].copy() if weight>1.001 else None
+            rgba*=gain
+            np.subtract(solid,rgba,out=rgba)
+            np.maximum(rgba,0,out=rgba)
+            rgba[:,:,3]=coverage
+            del solid
             if weight>1.001:
                 # Widen only the overlay, without spreading shading or alpha.
                 spread=ink.copy()
@@ -194,8 +210,10 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                     np.maximum(b[:-1],a[1:],out=b[:-1])
                 rgba[:,:,:3]=np.maximum(0,rgba[:,:,:3]-min(1,(weight-1)*.5)*(spread-ink))
             if cfg.get('solid') is not None:
-                np.minimum(rgba[:,:,:3],rgba[:,:,3:],out=rgba[:,:,:3])
-                rgba[:,:,:3]+=(1-rgba[:,:,3:])*np.asarray(cfg['solid'],dtype=np.float32)
+                np.minimum(rgba,coverage[:,:,None],out=rgba)
+                np.subtract(1,coverage,out=coverage)
+                for channel,value in enumerate(cfg['solid']):
+                    rgba[:,:,channel]+=coverage*np.float32(value)
                 rgba[:,:,3]=1
                 fmt.color_mode='RGB'
             image=bpy.data.images.new('Wireframe',w,h,alpha=True,float_buffer=True)
