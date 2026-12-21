@@ -170,13 +170,18 @@ def select_tile(s,enabled):
     print('Auto tile',size,'prior seconds',tile_history.times,flush=True)
     return size
 
-def draw_topology(group,camera,span,frame):
+def draw_topology(group,camera,span,frame,thickness):
     """Draw one Grease Pencil stroke per evaluated mesh edge, before triangulation."""
     import numpy as np
     ink=D.materials.new('Topology ink')
     D.materials.create_gpencil_data(ink)
     ink.grease_pencil.color=(0.003,0.003,0.003,1)
     graph=bpy.context.evaluated_depsgraph_get()
+    cam=camera.evaluated_get(graph)
+    view=cam.matrix_world.normalized().inverted_safe()
+    ortho=cam.data.type=='ORTHO'
+    reference=cam.data.ortho_scale
+    radius=span*.0016*thickness
     drawings={}
     pending=[]
     for obj in list(group.objects):
@@ -189,7 +194,9 @@ def draw_topology(group,camera,span,frame):
             continue
         matrix=ev.matrix_world.copy()
         scale=max(1e-8,max(matrix.to_scale()))
-        key=(obj.data if obj.get('mp_particle') else mesh,scale)
+        # Perspective already projects world-space radii inversely with depth.
+        # Orthographic cameras need explicit attenuation at each endpoint.
+        key=(obj.data,scale) if obj.get('mp_particle') and not ortho else obj
         if key not in drawings:
             gp=D.grease_pencils.new('Topology')
             gp.stroke_depth_order='3D'
@@ -204,9 +211,14 @@ def draw_topology(group,camera,span,frame):
             mesh.edges.foreach_get('vertices',edges)
             attrs=drawing.attributes
             attrs['position'].data.foreach_set('vector',vertices[edges].ravel())
-            for name,value in [('radius',span*.0016/scale),('opacity',1.0)]:
+            widths=np.full(count*2,radius/scale,dtype=np.float32)
+            if ortho:
+                z=np.asarray((view @ matrix)[2],dtype=np.float32)
+                depths=-(vertices @ z[:3]+z[3])
+                widths*=2*reference/(reference+np.maximum(depths[edges],0))
+            for name,values in [('radius',widths),('opacity',np.ones(count*2,dtype=np.float32))]:
                 attr=attrs.get(name) or attrs.new(name,'FLOAT','POINT')
-                attr.data.foreach_set('value',np.full(count*2,value,dtype=np.float32))
+                attr.data.foreach_set('value',values)
             drawing.tag_positions_changed()
             drawings[key]=gp
         pending.append((drawings[key],matrix))
@@ -365,7 +377,7 @@ def run():
             if o.matrix_world.is_negative:
                 mesh.flip_normals()
     if 'Wireframe' in groups:
-        draw_topology(groups['Wireframe'],cam,span,s.frame_current)
+        draw_topology(groups['Wireframe'],cam,span,s.frame_current,cfg['wireframe_thickness'])
     if 'Viewport' in keys:
         from viewport import render_viewport
         render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))

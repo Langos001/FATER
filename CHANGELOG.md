@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.18.1](https://github.com/Langos001/FATER/releases/tag/v1.18.1)
+
+Added Wireframe thickness to Render Override and adjusted stroke width for camera distance.
+
 ### [1.18.0](https://github.com/Langos001/FATER/releases/tag/v1.18.0)
 
 Switched Wireframe to Grease Pencil strokes along evaluated mesh edges.

@@ -2,7 +2,7 @@
 """Make a technical render fast, setup your own studio environment or pick one from the pre-made ones without changing the original scene. Avoid the tedious setup of a separate technical render environment, you can use the remaining time to be productive and focus on creating something amazing."""
 import bpy, json, os, subprocess, tempfile, re, sys
 from pathlib import Path
-from bpy.props import BoolProperty, StringProperty, IntProperty, PointerProperty, EnumProperty
+from bpy.props import BoolProperty, StringProperty, IntProperty, FloatProperty, PointerProperty, EnumProperty
 from time import monotonic
 from . import flame
 
@@ -218,6 +218,8 @@ class StudioSettings(bpy.types.PropertyGroup):
     tile_pixels: EnumProperty(name="Size",default='512',get=tile_pixels_get,set=tile_pixels_set,
         items=[(str(n),f'{n} px','Fixed Cycles tile size') for n in TILE_PIXELS])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
+    wireframe_thickness: FloatProperty(name="Wireframe thickness",default=0.65,min=0.01,soft_max=2.0,
+        precision=2,step=5,description="Line width multiplier before camera perspective. 1.00 matches the original thickness")
     alpha: BoolProperty(name="Transparent background",default=True)
     grid: BoolProperty(name="Viewport grid and rig",default=True)
     for key in passes:
@@ -401,6 +403,7 @@ class STUDIO_OT_render(bpy.types.Operator):
                 (out/'.fater.json').write_text(json.dumps(video_settings(s)),encoding='utf8')
             cfg=dict(animation=self.animation,scene=s.name,layer=layer,studio=stage.name if stage else '',models=[o.name for o in models],keys=keys,
                      camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
+            cfg['wireframe_thickness']=p.wireframe_thickness
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)
             cfg.update(device_settings(s,p.animation_device if self.animation else p.still_device))
@@ -547,6 +550,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         override=section("Render Override",'OPTIONS')
         override.prop(p,'quality',text='Quality')
         override.prop(p,'samples')
+        override.prop(p,'wireframe_thickness')
         tiles=override.column(align=True)
         tiles.label(text='Tile Size')
         tiles.prop(p,'tile_mode',text='')
