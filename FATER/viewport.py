@@ -91,3 +91,102 @@ def add_overlays(collection, objects, camera, bones, center, span):
         mesh.from_pydata(verts,[],faces)
         add(mesh)
 
+
+
+def render_wire_overlay(studio, collection, cfg, filepath):
+    """Capture Blender's Solid viewport with the native Wireframe overlay."""
+    import gpu
+    import numpy as np
+    gpu.init()
+    ctx=bpy.context
+    area=next(a for a in ctx.screen.areas if a.type=='VIEW_3D')
+    region=next(r for r in area.regions if r.type=='WINDOW')
+    space=area.spaces.active
+    render=studio.render
+    w,h=(max(1,n*render.resolution_percentage//100) for n in (render.resolution_x,render.resolution_y))
+    camera=studio.camera.evaluated_get(ctx.evaluated_depsgraph_get())
+    view=camera.matrix_world.normalized().inverted_safe()
+    projection=camera.calc_matrix_camera(ctx.evaluated_depsgraph_get(),x=w,y=h,
+        scale_x=render.pixel_aspect_x,scale_y=render.pixel_aspect_y)
+    scene=bpy.data.scenes.new('Wire overlay')
+    scene.collection.children.link(collection)
+    scene.frame_set(studio.frame_current)
+    scene.view_settings.view_transform='Standard'
+    fmt=scene.render.image_settings
+    fmt.file_format='PNG'
+    fmt.color_mode='RGBA' if cfg['alpha'] else 'RGB'
+    fmt.color_depth='16'
+    buffer=image=None
+    try:
+        ctx.window.scene=scene
+        with ctx.temp_override(area=area,region=region):
+            ctx.view_layer.update()
+            ctx.view_layer.objects.active=None
+            for obj in collection.objects:
+                obj.select_set(False)
+            ctx.view_layer.update()
+            theme=ctx.preferences.themes[0].view_3d
+            theme.object_selected=theme.object_active=theme.wire
+            space.show_gizmo=False
+            sh=space.shading
+            sh.type='SOLID'
+            sh.light='STUDIO'
+            sh.color_type='SINGLE'
+            sh.single_color=(.8,.8,.8)
+            sh.show_xray=False
+            sh.show_object_outline=False
+            sh.show_specular_highlight=False
+            ov=space.overlay
+            for flag in ('show_floor','show_axis_x','show_axis_y','show_axis_z','show_cursor',
+                         'show_extras','show_relationship_lines','show_object_origins','show_text',
+                         'show_outline_selected','show_stats','show_bones','show_motion_paths'):
+                setattr(ov,flag,False)
+            ov.show_overlays=True
+            ov.show_wireframes=True
+            ov.wireframe_threshold=1
+            weight=cfg['wireframe_thickness']/.65
+            ov.wireframe_opacity=min(.9,.9*weight)
+            from mathutils import Matrix
+            factor=2 if weight>=.8 else 3
+            # Tile the projection to bound GPU memory independently of output size.
+            tw,th=min(w,3072//factor),min(h,2304//factor)
+            width,height=tw*factor,th*factor
+            buffer=gpu.types.GPUOffScreen(width,height)
+            def capture():
+                result=np.empty((h,w,4),dtype=np.float32)
+                for y in range(0,h,th):
+                    for x in range(0,w,tw):
+                        crop=Matrix.Identity(4)
+                        crop[0][0],crop[1][1]=w/tw,h/th
+                        crop[0][3],crop[1][3]=(w-2*x)/tw-1,(h-2*y)/th-1
+                        buffer.draw_view3d(scene,ctx.view_layer,space,region,view,crop @ projection,
+                            do_color_management=False,draw_background=False)
+                        with buffer.bind():
+                            data=gpu.state.active_framebuffer_get().read_color(0,0,width,height,4,0,'UBYTE')
+                            samples=np.asarray(data).reshape(th,factor,tw,factor,4)
+                            tile=samples.mean(axis=(1,3),dtype=np.float32)/255
+                            result[y:y+th,x:x+tw]=tile[:h-y,:w-x]
+                return result
+            rgba=capture()
+            if weight>1.001:
+                # Widen only the overlay, without spreading shading or alpha.
+                ov.show_wireframes=False
+                solid=capture()
+                ink=np.maximum(solid[:,:,:3]-rgba[:,:,:3],0)
+                spread=ink.copy()
+                for axis in (0,1):
+                    a,b=np.swapaxes(ink,0,axis),np.swapaxes(spread,0,axis)
+                    np.maximum(b[1:],a[:-1],out=b[1:])
+                    np.maximum(b[:-1],a[1:],out=b[:-1])
+                rgba[:,:,:3]=np.maximum(0,rgba[:,:,:3]-min(1,(weight-1)*.5)*(spread-ink))
+            image=bpy.data.images.new('Wireframe',w,h,alpha=True,float_buffer=True)
+            image.pixels.foreach_set(rgba.ravel())
+            image.save_render(str(filepath),scene=scene)
+            print('FATER native viewport overlay',w,h,flush=True)
+    finally:
+        if buffer is not None:
+            buffer.free()
+        if image is not None:
+            bpy.data.images.remove(image)
+        ctx.window.scene=studio
+        bpy.data.scenes.remove(scene)

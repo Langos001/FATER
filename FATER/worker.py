@@ -404,8 +404,17 @@ def run():
             mesh.transform(o.matrix_world)
             if o.matrix_world.is_negative:
                 mesh.flip_normals()
+    native_wire=False
     if 'Wireframe' in groups:
-        draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])
+        from viewport import render_wire_overlay
+        try:
+            render_wire_overlay(s,groups['Wireframe'],cfg,destination('Wireframe'))
+        except Exception as exc:
+            print('Viewport overlay unavailable, using Grease Pencil:',repr(exc),flush=True)
+            draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])
+        else:
+            root.children.unlink(groups.pop('Wireframe'))
+            native_wire=True
     if 'Viewport' in keys:
         from viewport import render_viewport
         render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))
@@ -504,7 +513,7 @@ def run():
     bpy.ops.render.render(scene=s.name)
     cycles_seconds+=monotonic()-start
     for key in keys:
-        if key not in ('UV','Viewport'):
+        if key not in ('UV','Viewport') and not (key=='Wireframe' and native_wire):
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
 
 if animation:
@@ -553,5 +562,5 @@ for number,frame in enumerate(frames,1):
         D.batch_remove(ids=list(generated_ids()-original))
 
 (base/'finished.time').write_text(str(monotonic()))
-if tile_history and not cfg.get('calibrate') and not animation and '--fater-cpu' not in sys.argv:
+if tile_history and cycles_seconds and not cfg.get('calibrate') and not animation and '--fater-cpu' not in sys.argv:
     tile_history.record(job_tile,cycles_seconds)

@@ -361,7 +361,7 @@ class STUDIO_OT_render(bpy.types.Operator):
         p=s.model_studio
         keys=[k for k in passes if getattr(p,k.lower())]
         if self.calibrate:
-            keys=[key for key in keys if key not in ('UV','Viewport')]
+            keys=[key for key in keys if key not in ('UV','Viewport','Wireframe')]
             if not keys:
                 self.report({'ERROR'},'Enable at least one Cycles pass')
                 return {'CANCELLED'}
@@ -556,7 +556,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         tiles.prop(p,'tile_mode',text='')
         if p.tile_mode=='AUTO':
             test=tiles.row(align=True)
-            test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport'))
+            test.enabled=any(getattr(p,k.lower()) for k in passes if k not in ('UV','Viewport','Wireframe'))
             test.operator('modelstudio.render',text=test_label(src)).calibrate=True
             last=tile_tests.get('last')
             resolution_warning(tiles,src,last)
