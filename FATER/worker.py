@@ -300,6 +300,9 @@ def run():
                     dup.data.materials.append(black)
                     wire=dup.modifiers.new('Topology','WIREFRAME')
                     wire.use_replace=False
+                    wire.offset=0.65
+                    wire.use_even_offset=False
+                    wire.use_boundary=True
                     wire.material_offset=len(dup.data.materials)-1
                     wire.thickness=span*.0016
                 continue
@@ -318,6 +321,9 @@ def run():
                 if k=='Wireframe':
                     wire=dup.modifiers.new('Topology','WIREFRAME')
                     wire.use_replace=False
+                    wire.offset=0.65
+                    wire.use_even_offset=False
+                    wire.use_boundary=True
                     wire.material_offset=1
                     wire.thickness=span*.0016/max(1e-8,max(map(abs,dup.scale)))
                 continue

@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.17.2](https://github.com/Langos001/FATER/releases/tag/v1.17.2)
+
+Aligned wireframe offsets for particle systems and regular meshes to reduce spikes.
+
 ### [1.17.1](https://github.com/Langos001/FATER/releases/tag/v1.17.1)
 
 Excluded non-mesh strands from Wireframe while keeping emitter meshes and mesh particles visible.
