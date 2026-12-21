@@ -170,7 +170,7 @@ def select_tile(s,enabled):
     print('Auto tile',size,'prior seconds',tile_history.times,flush=True)
     return size
 
-def draw_topology(group,camera,span,frame,thickness):
+def draw_topology(group,camera,scene,thickness):
     """Draw one Grease Pencil stroke per evaluated mesh edge, before triangulation."""
     import numpy as np
     ink=D.materials.new('Topology ink')
@@ -180,8 +180,12 @@ def draw_topology(group,camera,span,frame,thickness):
     cam=camera.evaluated_get(graph)
     view=cam.matrix_world.normalized().inverted_safe()
     ortho=cam.data.type=='ORTHO'
-    reference=cam.data.ortho_scale
-    radius=span*.0016*thickness
+    r=scene.render
+    w,h=(max(1,n*r.resolution_percentage//100) for n in (r.resolution_x,r.resolution_y))
+    projection=cam.calc_matrix_camera(graph,x=w,y=h,scale_x=r.pixel_aspect_x,scale_y=r.pixel_aspect_y)
+    focal=np.array([abs(projection[0][0])*w,abs(projection[1][1])*h],dtype=np.float32)*.5
+    pixels=max(1e-6,float(min(focal)))
+    forward=view.inverted_safe().to_quaternion() @ Vector((0,0,1))
     drawings={}
     pending=[]
     for obj in list(group.objects):
@@ -194,16 +198,19 @@ def draw_topology(group,camera,span,frame,thickness):
             continue
         matrix=ev.matrix_world.copy()
         scale=max(1e-8,max(matrix.to_scale()))
-        # Perspective already projects world-space radii inversely with depth.
-        # Orthographic cameras need explicit attenuation at each endpoint.
-        key=(obj.data,scale) if obj.get('mp_particle') and not ortho else obj
+        transform=view @ matrix
+        depth=max(cam.data.clip_start,-transform[2][3])
+        # Share drawings only between small instances at similar projected scales.
+        key=obj
+        if obj.get('mp_particle') and (ortho or max(ev.dimensions)<depth*.05):
+            key=(obj.data,round(16*np.log2(scale*pixels/(1 if ortho else depth))))
         if key not in drawings:
             gp=D.grease_pencils.new('Topology')
             gp.stroke_depth_order='3D'
             gp.materials.append(ink)
             layer=gp.layers.new('Edges',set_active=True)
             layer.use_lights=False
-            drawing=layer.frames.new(frame).drawing
+            drawing=layer.frames.new(scene.frame_current).drawing
             drawing.add_strokes([2]*count)
             vertices=np.empty((len(mesh.vertices),3),dtype=np.float32)
             edges=np.empty(count*2,dtype=np.int32)
@@ -211,22 +218,33 @@ def draw_topology(group,camera,span,frame,thickness):
             mesh.edges.foreach_get('vertices',edges)
             attrs=drawing.attributes
             attrs['position'].data.foreach_set('vector',vertices[edges].ravel())
-            widths=np.full(count*2,radius/scale,dtype=np.float32)
-            if ortho:
-                z=np.asarray((view @ matrix)[2],dtype=np.float32)
-                depths=-(vertices @ z[:3]+z[3])
-                widths*=2*reference/(reference+np.maximum(depths[edges],0))
-            for name,values in [('radius',widths),('opacity',np.ones(count*2,dtype=np.float32))]:
+            # Convert screen pixels back to local stroke radii at both endpoints.
+            m=np.asarray(transform,dtype=np.float32)
+            xyz=vertices @ m[:3,:3].T+m[:3,3]
+            depths=np.maximum(-xyz[:,2],cam.data.clip_start)
+            divisor=np.ones_like(depths) if ortho else depths
+            xy=xyz[:,:2]*focal/divisor[:,None]
+            lengths=np.linalg.norm(xy[edges[::2]]-xy[edges[1::2]],axis=1)
+            # Use neighboring edge spacing to soften dense topology.
+            spacing=np.bincount(edges,weights=np.repeat(lengths,2))/np.maximum(1,np.bincount(edges))
+            spacing=spacing[edges].astype(np.float32)
+            # Projected spacing shrinks with distance, independent of scene units.
+            target=1.65*(thickness/.65)**.4*np.clip((spacing/15)**.08,.88,1.14)
+            diameter=np.clip(np.minimum(target,spacing*.32),1.25,2.1)
+            widths=diameter*divisor[edges]/(2*pixels*scale)
+            opacity=np.clip(spacing/4,.58,1)
+            for name,values in [('radius',widths),('opacity',opacity)]:
                 attr=attrs.get(name) or attrs.new(name,'FLOAT','POINT')
                 attr.data.foreach_set('value',values)
             drawing.tag_positions_changed()
             drawings[key]=gp
+        # Keep the depth offset below one pixel even for widely spaced models.
+        center_depth=max(cam.data.clip_start,-(transform @ (sum(map(Vector,ev.bound_box),Vector())/8)).z)
+        matrix.translation+=forward*(.65*(1 if ortho else center_depth)/pixels)
         pending.append((drawings[key],matrix))
     # Small depth bias keeps coplanar strokes visible. The clay mesh hides back edges.
-    bias=camera.matrix_world.to_quaternion() @ Vector((0,0,span*.0008))
     for gp,matrix in pending:
         lines=D.objects.new('Topology',gp)
-        matrix.translation+=bias
         lines.matrix_world=matrix
         group.objects.link(lines)
 
@@ -377,7 +395,7 @@ def run():
             if o.matrix_world.is_negative:
                 mesh.flip_normals()
     if 'Wireframe' in groups:
-        draw_topology(groups['Wireframe'],cam,span,s.frame_current,cfg['wireframe_thickness'])
+        draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])
     if 'Viewport' in keys:
         from viewport import render_viewport
         render_viewport(s,meshes,bones,center,span,cfg,destination('Viewport'))

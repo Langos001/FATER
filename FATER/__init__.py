@@ -219,7 +219,7 @@ class StudioSettings(bpy.types.PropertyGroup):
         items=[(str(n),f'{n} px','Fixed Cycles tile size') for n in TILE_PIXELS])
     samples: IntProperty(name="Samples",default=64,min=1,max=1024)
     wireframe_thickness: FloatProperty(name="Wireframe thickness",default=0.65,min=0.01,soft_max=2.0,
-        precision=2,step=5,description="Line width multiplier before camera perspective. 1.00 matches the original thickness")
+        precision=2,step=5,description="Preferred line weight. Screen-space limits keep distant lines visible and close lines thin")
     alpha: BoolProperty(name="Transparent background",default=True)
     grid: BoolProperty(name="Viewport grid and rig",default=True)
     for key in passes:
