@@ -5,6 +5,7 @@ from time import monotonic
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).parent))
 from uv import export_uv
+from strand_geometry import subjects_for_frame, particle_instances
 from tiling import TileHistory, candidates
 
 base=Path(sys.argv[-1])
@@ -36,18 +37,10 @@ def collect():
     meshes=[]
     bones=[]
     rigs=set()
+    instances=particle_instances([src.objects[n] for n in cfg["models"]],dg)
     for name in cfg['models']:
         obj=src.objects[name]
-        ev=obj.evaluated_get(dg)
-        mesh=D.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=dg)
-        if not mesh or not mesh.polygons:
-            continue
-        for i,slot in enumerate(ev.material_slots):
-            if i<len(mesh.materials):
-                mesh.materials[i]=slot.material.original if slot.material else None
-        o=D.objects.new('Subject',mesh)
-        o.matrix_world=ev.matrix_world.copy()
-        meshes.append(o)
+        meshes.extend(subjects_for_frame(obj,dg,instances))
         if 'Viewport' not in keys or not cfg['grid']:
             continue
         rig=obj.find_armature()
@@ -56,7 +49,7 @@ def collect():
             arm=rig.evaluated_get(dg)
             bones.extend((arm.matrix_world@b.head,arm.matrix_world@b.tail) for b in arm.pose.bones if b.bone.use_deform and b.length>0)
     if not meshes:
-        raise ValueError('No polygon surfaces in selection')
+        raise ValueError('No renderable geometry in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
         print(export_uv(meshes,destination('UV'),4096,cfg['alpha'],use_gpu=use_gpu,cache=uv_cache),flush=True)
@@ -262,6 +255,7 @@ def run():
     black.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=0
     cache={}
     shaders={}
+    particle_data={}
     for o in meshes:
         if 'Surface' in groups or native:
             if 'Surface' in groups:
@@ -271,7 +265,7 @@ def run():
             for i,m in enumerate(list(o.data.materials)):
                 if m not in cache:
                     copy=m.copy() if m else material('Default',(.55,.55,.55))
-                    cache[m]=copy
+                    cache[m]=cache[copy]=copy
                     instrument(copy,maps)
                 o.data.materials[i]=cache[m]
             for key in native:
@@ -285,6 +279,39 @@ def run():
                     slot.material=shaders[pair]
         for k in ('Clay','Wireframe'):
             if k not in groups:
+                continue
+            if o.type=='CURVES' or o.particle_systems:
+                dup=o.copy()
+                dup.data=o.data.copy()
+                if not dup.data.materials:
+                    dup.data.materials.append(clay)
+                for slot in dup.material_slots:
+                    slot.material=clay
+                groups[k].objects.link(dup)
+                if k=='Wireframe' and o.type=='MESH':
+                    dup.data.materials.append(black)
+                    wire=dup.modifiers.new('Topology','WIREFRAME')
+                    wire.use_replace=False
+                    wire.material_offset=len(dup.data.materials)-1
+                    wire.thickness=span*.0016
+                continue
+            if o.get('mp_particle'):
+                pair=(o.data,k)
+                if pair not in particle_data:
+                    data=o.data.copy()
+                    data.materials.clear()
+                    data.materials.append(clay)
+                    if k=='Wireframe':
+                        data.materials.append(black)
+                    particle_data[pair]=data
+                dup=D.objects.new(k,particle_data[pair])
+                dup.matrix_world=o.matrix_world
+                groups[k].objects.link(dup)
+                if k=='Wireframe':
+                    wire=dup.modifiers.new('Topology','WIREFRAME')
+                    wire.use_replace=False
+                    wire.material_offset=1
+                    wire.thickness=span*.0016/max(1e-8,max(map(abs,dup.scale)))
                 continue
             mesh=o.data.copy()
             mesh.materials.clear()
@@ -415,16 +442,21 @@ if animation:
                 print('MPS scan',frame,flush=True)
             src.frame_set(frame)
             graph=bpy.context.evaluated_depsgraph_get()
-            for name in cfg['models']:
-                ev=src.objects[name].evaluated_get(graph)
+            models=[src.objects[n] for n in cfg['models']]
+            evaluated=[obj.evaluated_get(graph) for obj in models]
+            boxes=[(ev,ev.matrix_world) for ev in evaluated]
+            for systems in particle_instances(models,graph).values():
+                for particles in systems.values():
+                    boxes.extend((source.evaluated_get(graph),matrix) for source,matrix in particles)
+            for ev,matrix in boxes:
                 for corner in ev.bound_box:
-                    v=ev.matrix_world@Vector(corner)
+                    v=matrix@Vector(corner)
                     low=list(map(min,low,v))
                     high=list(map(max,high,v))
         bounds=[Vector(v) for v in itertools.product(*zip(low,high))]
 
 def generated_ids():
-    return {item for kind in ('scenes','collections','objects','meshes','curves','materials',
+    return {item for kind in ('scenes','collections','objects','meshes','hair_curves','curves','materials',
             'node_groups','lights','cameras','worlds') for item in getattr(D,kind)}
 
 for number,frame in enumerate(frames,1):

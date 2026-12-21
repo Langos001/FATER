@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.17.0](https://github.com/Langos001/FATER/releases/tag/v1.17.0)
+
+Added hair, fur and mesh particle support to studio previews and render passes.
+
 ### [1.16.6](https://github.com/Langos001/FATER/releases/tag/v1.16.6)
 
 Restored the green PROCESS FINISHED heading when the tile calibration notice is visible. Removed the stray two-color marker.

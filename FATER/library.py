@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Project-local studio scenes. Only preview proxies are temporary."""
 import bpy
+from .strand_geometry import subjects_for_frame, particle_instances
 import json
 from uuid import uuid4
 from bpy.props import StringProperty, EnumProperty
@@ -39,7 +40,7 @@ def free_proxies(stage):
             mesh=o.data
             bpy.data.objects.remove(o)
             if mesh and not mesh.users:
-                bpy.data.meshes.remove(mesh)
+                bpy.data.batch_remove(ids=[mesh])
 
 def discard(stage):
     free_proxies(stage)
@@ -92,20 +93,14 @@ def enter(context,src,key,label,template,models,replace=None):
         for prop in ('resolution_x','resolution_y','resolution_percentage'):
             setattr(stage.render,prop,getattr(src.render,prop))
         copies=[]
+        instances=particle_instances(models,dg)
         for obj in models:
-            ev=obj.evaluated_get(dg)
-            mesh=bpy.data.meshes.new_from_object(ev,preserve_all_data_layers=True,depsgraph=dg)
-            if not mesh:
-                continue
-            for i,slot in enumerate(ev.material_slots):
-                if i<len(mesh.materials):
-                    mesh.materials[i]=slot.material.original if slot.material else None
-            proxy=bpy.data.objects.new('Subject | '+obj.name,mesh)
-            proxy.matrix_world=ev.matrix_world.copy()
-            proxy['mp_proxy']=True
-            proxy.hide_select=True
-            stage.collection.objects.link(proxy)
-            copies.append(proxy)
+            for proxy in subjects_for_frame(obj,dg,instances):
+                proxy.name='Subject | '+obj.name
+                proxy['mp_proxy']=True
+                proxy.hide_select=True
+                stage.collection.objects.link(proxy)
+                copies.append(proxy)
         if not copies:
             raise ValueError('Select a model with geometry')
         if new:

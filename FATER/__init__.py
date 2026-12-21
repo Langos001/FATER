@@ -325,9 +325,9 @@ def subjects(context,p):
             selected.update(obj.children_recursive)
             if obj.type=='ARMATURE':
                 selected.update(o for o in context.visible_objects if o.find_armature()==obj)
-    models=[o for o in context.visible_objects if o.type in {'MESH','CURVE','SURFACE','FONT'} and not o.hide_render and not o.is_shadow_catcher]
-    if not p.visible and any(o.type in {'MESH','CURVE','SURFACE','FONT','ARMATURE','EMPTY'} for o in selected):
-        models=[o for o in models if o in selected]
+    models=[o for o in context.visible_objects if o.type in {'MESH','CURVES','CURVE','SURFACE','FONT'} and not o.hide_render and not o.is_shadow_catcher]
+    if not p.visible and any(o.type in {'MESH','CURVES','CURVE','SURFACE','FONT','ARMATURE','EMPTY'} for o in selected):
+        models=[o for o in models if o in selected or (o.type=='CURVES' and (o.data.surface in selected or o.parent in selected))]
     return models
 
 from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
@@ -371,6 +371,9 @@ class STUDIO_OT_render(bpy.types.Operator):
                 layer=s.view_layers[0].name
         else:
             models=subjects(context,p)
+        if models and all(o.type=='CURVES' for o in models) and 'UV' in keys:
+            keys.remove('UV')
+            self.report({'WARNING'},'UV layout requires mesh faces. Skipping UV for hair-only selection')
         if not models or not keys or (stage and not stage.camera) or (not stage and p.camera and not s.camera):
             self.report({'ERROR'},"Check model selection, enabled passes and camera")
             return {'CANCELLED'}
