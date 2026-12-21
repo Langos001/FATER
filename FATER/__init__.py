@@ -412,6 +412,7 @@ class STUDIO_OT_render(bpy.types.Operator):
                      camera=p.camera,grid=p.grid,samples=p.samples,quality=p.quality,alpha=p.alpha,name=name,out=str(out.resolve()))
             cfg['wireframe_thickness']=p.wireframe_thickness
             cfg['backgrounds']=modes
+            cfg['legacy_solid']=p.legacy_solid
             cfg['background_images']=images
             if 'Viewport' in keys:
                 cfg['theme_background']=list(context.preferences.themes[0].view_3d.space.gradients.high_gradient)

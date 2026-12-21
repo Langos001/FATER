@@ -164,7 +164,7 @@ def _draw_gpu(canvas, layouts, reach):
     print('FATER UV GPU',gpu.platform.backend_type_get(),flush=True)
 
 
-def _png(path, canvas, reach, border, transparent):
+def _png(path, canvas, reach, border, transparent, solid=None):
     """Encode straight-alpha sRGB, bypassing Blender's display transform."""
     def chunk(tag, data):
         stream.write(struct.pack(">I", len(data)) + tag + data +
@@ -179,6 +179,14 @@ def _png(path, canvas, reach, border, transparent):
         colors += (alpha - ink)[:, None] * np.array([15, 24, 35])
         colors /= np.maximum(alpha[:, None], 1e-8)
         colors = np.column_stack((colors, 255 * alpha))
+    if solid is not None:
+        # Composite the 256 coverage entries once, before expanding to 4096².
+        rgb=np.rint(colors[:,:3])/255
+        a=np.rint(colors[:,3:])/255
+        linear=np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4)
+        mixed=linear*a+np.asarray(solid)*(1-a)
+        colors=255*np.where(mixed<=.0031308,12.92*mixed,1.055*mixed**(1/2.4)-.055)
+        transparent=False
     table = np.rint(colors).clip(0, 255).astype(np.uint8)
     # Copy each RGBA entry as one packed value, without changing byte order.
     if transparent:
@@ -197,7 +205,7 @@ def _png(path, canvas, reach, border, transparent):
         chunk(b"IEND", b"")
 
 
-def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=None):
+def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=None, solid=None):
     """Write all unique mesh layouts to one square PNG and return a status line."""
     meshes = list(dict.fromkeys(o.data for o in objects
                                 if o.type == "MESH" and len(o.data.polygons)))
@@ -234,7 +242,7 @@ def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=No
     if cache is not None:
         if sum(len(mesh.loops) for mesh in meshes) * 16 <= 32 * 1024**2:
             prepared = tuple(layouts())
-            signature = (size, transparent, use_gpu, tuple(e.tobytes() for e in prepared))
+            signature = (size, transparent, solid, use_gpu, tuple(e.tobytes() for e in prepared))
             if cache.get('signature') == signature:
                 filepath.write_bytes(cache['png'])
                 return 'UV cache hit: identical layout'
@@ -256,7 +264,7 @@ def export_uv(objects, filepath, size, transparent=True, use_gpu=False, cache=No
             _draw(canvas, edges, reach)
     if not canvas.any():
         raise ValueError("UV layout has no visible edges")
-    _png(filepath, canvas, reach, border, transparent)
+    _png(filepath, canvas, reach, border, transparent, solid)
     if signature is not None and filepath.stat().st_size <= 16 * 1024**2:
         cache.update(signature=signature, png=filepath.read_bytes())
     info = [f"UV layouts: {len(meshes)}"]

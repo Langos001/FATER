@@ -38,6 +38,17 @@ def render_viewport(studio, objects, bones, center, span, cfg, filepath):
     r.image_settings.file_format='PNG'
     r.image_settings.color_mode='RGBA' if cfg['alpha'] else 'RGB'
     r.image_settings.color_depth='16'
+    if cfg.get('solid') is not None:
+        r.compositor_device=studio.render.compositor_device
+        tree=scene.compositing_node_group=bpy.data.node_groups.new('Viewport background','CompositorNodeTree')
+        tree.interface.new_socket(name='Image',in_out='OUTPUT',socket_type='NodeSocketColor')
+        source=tree.nodes.new('CompositorNodeRLayers')
+        source.scene=scene
+        over=tree.nodes.new('CompositorNodeAlphaOver')
+        over.inputs['Background'].default_value=(*cfg['solid'],1)
+        tree.links.new(source.outputs['Image'],over.inputs['Foreground'])
+        tree.links.new(over.outputs[0],tree.nodes.new('NodeGroupOutput').inputs[0])
+        r.image_settings.color_mode='RGB'
     r.filepath=str(filepath)
     for obj in objects:
         scene.collection.objects.link(obj)
@@ -182,6 +193,11 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                     np.maximum(b[1:],a[:-1],out=b[1:])
                     np.maximum(b[:-1],a[1:],out=b[:-1])
                 rgba[:,:,:3]=np.maximum(0,rgba[:,:,:3]-min(1,(weight-1)*.5)*(spread-ink))
+            if cfg.get('solid') is not None:
+                np.minimum(rgba[:,:,:3],rgba[:,:,3:],out=rgba[:,:,:3])
+                rgba[:,:,:3]+=(1-rgba[:,:,3:])*np.asarray(cfg['solid'],dtype=np.float32)
+                rgba[:,:,3]=1
+                fmt.color_mode='RGB'
             image=bpy.data.images.new('Wireframe',w,h,alpha=True,float_buffer=True)
             image.pixels.foreach_set(rgba.ravel())
             image.save_render(str(filepath),scene=scene)

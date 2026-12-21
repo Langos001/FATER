@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.22.0](https://github.com/Langos001/FATER/releases/tag/v1.22.0)
+
+Moved solid backgrounds into the compositor and optimized UV and Wireframe output. Legacy solid blending remains available.
+
 ### [1.21.3](https://github.com/Langos001/FATER/releases/tag/v1.21.3)
 
 Fixed white fringes around partially transparent edges on solid backgrounds.

@@ -23,6 +23,8 @@ def absolute(value):
     return str(Path(bpy.path.abspath(value)).resolve()) if value else ''
 
 def properties(fields,passes):
+    fields['legacy_solid']=BoolProperty(name='Legacy solid blending',default=False,
+        description='Use the slower FATER 1.21.3 PNG blending method to match previous solid background exports')
     fields['background_image']=image_path()
     fields['background_color']=color()
     fields['background_mode']=EnumProperty(name='All passes',items=MODES,default='TRANSPARENT')
@@ -164,6 +166,8 @@ def draw(box,p,passes):
         box.prop(p,'background_color',text='')
     elif common(p)=='IMAGE':
         box.prop(p,'background_image',text='')
+    if common(p)=='SOLID' or any(getattr(p,'bg_'+k)=='SOLID' for k in passes):
+        box.prop(p,'legacy_solid')
     custom=any(getattr(p,'bg_'+k)!='DEFAULT' for k in passes)
     box.prop(p,'show_backgrounds',text='Per pass'+(' (custom)' if custom else ''),
              icon='TRIA_DOWN' if p.show_backgrounds else 'TRIA_RIGHT',emboss=False)

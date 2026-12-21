@@ -17,6 +17,9 @@ def mode_for(key):
     mode=backgrounds[key][0]
     return 'WORLD' if mode=='AUTO' and key in ('Combined','Clay') else mode
 
+def solid_color(key):
+    return backgrounds[key][1] if mode_for(key)=='SOLID' and not cfg.get('legacy_solid') else None
+
 D=bpy.data
 bpy.ops.wm.open_mainfile(filepath=str(base/'source.blend'),load_ui=False,use_scripts=False)
 src=D.scenes[cfg['scene']]
@@ -57,7 +60,7 @@ def collect():
         raise ValueError('No renderable geometry in selection')
     if 'UV' in keys:
         print('MPS UV',flush=True)
-        print(export_uv(meshes,destination('UV'),4096,True,use_gpu=use_gpu,cache=uv_cache),flush=True)
+        print(export_uv(meshes,destination('UV'),4096,True,use_gpu=use_gpu,cache=uv_cache,solid=solid_color('UV')),flush=True)
 
 def material(name,color,emit=False):
     m=D.materials.new(name)
@@ -264,10 +267,10 @@ def draw_topology(group,camera,scene,thickness):
         group.objects.link(lines)
 
 
-def finish_backgrounds(studio):
+def finish_backgrounds(studio,manual=()):
     """Composite only explicit overrides. Keep native transparent PNGs untouched."""
     import numpy as np
-    pending=[k for k in keys if mode_for(k)!='TRANSPARENT']
+    pending=[k for k in keys if k in manual or (mode_for(k)!='TRANSPARENT' and solid_color(k) is None)]
     if not pending or cfg.get('calibrate'):
         return
     output=D.scenes.new('Background output')
@@ -546,7 +549,7 @@ def run():
     if 'Wireframe' in groups:
         from viewport import render_wire_overlay
         try:
-            render_wire_overlay(s,groups['Wireframe'],dict(cfg,alpha=True),destination('Wireframe'))
+            render_wire_overlay(s,groups['Wireframe'],dict(cfg,alpha=True,solid=solid_color('Wireframe')),destination('Wireframe'))
         except Exception as exc:
             print('Viewport overlay unavailable, using Grease Pencil:',repr(exc),flush=True)
             draw_topology(groups['Wireframe'],cam,s,cfg['wireframe_thickness'])
@@ -555,7 +558,7 @@ def run():
             native_wire=True
     if 'Viewport' in keys:
         from viewport import render_viewport
-        render_viewport(s,meshes,bones,center,span,dict(cfg,alpha=True),destination('Viewport'))
+        render_viewport(s,meshes,bones,center,span,dict(cfg,alpha=True,solid=solid_color('Viewport')),destination('Viewport'))
     if not groups:
         finish_backgrounds(s)
         return
@@ -594,6 +597,73 @@ def run():
         settings.color_mode='RGBA'
     fmt(f.format)
     link=c.links.new
+    manual=set()
+    def write_pass(key,image,item,alpha):
+        color=solid_color(key)
+        beauty=key in ('Combined','Clay','Wireframe')
+        # Convert To Display lacks exposure, gamma and custom curve controls.
+        view=s.view_settings
+        if color is not None and beauty and (view.exposure!=0 or view.gamma!=1 or view.use_curve_mapping):
+            manual.add(key)
+            color=None
+        if color is not None:
+            unpremul=c.nodes.new('CompositorNodePremulKey')
+            unpremul.inputs['Type'].default_value='To Straight'
+            link(image,unpremul.inputs[0])
+            opaque=c.nodes.new('CompositorNodeSetAlpha')
+            opaque.inputs['Type'].default_value='Replace Alpha'
+            opaque.inputs['Alpha'].default_value=1
+            link(unpremul.outputs[0],opaque.inputs[0])
+            image=opaque.outputs[0]
+            # Match the saved foreground's display transform before blending.
+            if beauty:
+                display=c.nodes.new('CompositorNodeConvertToDisplay')
+                for attr in ('view_transform','look'):
+                    setattr(display.view_settings,attr,getattr(s.view_settings,attr))
+                link(image,display.inputs[0])
+                image=display.outputs[0]
+            original=image
+            clip=c.nodes.new('ShaderNodeMix')
+            clip.data_type='RGBA'
+            clip.clamp_result=True
+            clip.inputs[0].default_value=0
+            link(image,clip.inputs[6])
+            image=clip.outputs[2]
+            if key!='Color':
+                decode=c.nodes.new('CompositorNodeConvertColorSpace')
+                decode.from_color_space='sRGB'
+                decode.to_color_space='Linear Rec.709'
+                link(image,decode.inputs[0])
+                image=decode.outputs[0]
+            over=c.nodes.new('CompositorNodeAlphaOver')
+            over.inputs['Background'].default_value=(*color,1)
+            link(alpha,over.inputs['Factor'])
+            link(image,over.inputs['Foreground'])
+            image=over.outputs[0]
+            if key!='Color':
+                encode=c.nodes.new('CompositorNodeConvertColorSpace')
+                encode.from_color_space='Linear Rec.709'
+                encode.to_color_space='sRGB'
+                link(image,encode.inputs[0])
+                image=encode.outputs[0]
+            # Bypass the decode/encode round trip on fully covered pixels.
+            full=c.nodes.new('ShaderNodeMath')
+            full.operation='GREATER_THAN'
+            full.inputs[1].default_value=.999999
+            link(alpha,full.inputs[0])
+            mix=c.nodes.new('ShaderNodeMix')
+            mix.data_type='RGBA'
+            link(full.outputs[0],mix.inputs[0])
+            link(image,mix.inputs[6])
+            link(original,mix.inputs[7])
+            image=mix.outputs[2]
+            item.override_node_format=True
+            fmt(item.format)
+            item.format.color_mode='RGB'
+            item.format.color_depth='16' if beauty else '8'
+            item.format.color_management='OVERRIDE'
+            item.format.view_settings.view_transform='Standard' if key=='Color' else 'Raw'
+        link(image,f.inputs[key])
     for index,k in enumerate(layers):
         node=c.nodes.new('CompositorNodeRLayers')
         node.layer=k
@@ -607,7 +677,7 @@ def run():
                 fmt(item.format)
                 item.format.color_management='OVERRIDE'
                 item.format.view_settings.view_transform='Standard' if k=='Color' else 'Raw'
-            link(node.outputs['Image'],f.inputs[label])
+            write_pass(label,node.outputs['Image'],item,node.outputs['Alpha'])
         if k=='Surface':
             for key in shared:
                 i=f.file_output_items.new('RGBA',key)
@@ -619,7 +689,7 @@ def run():
                 a.inputs['Type'].default_value='Replace Alpha'
                 link(node.outputs['Studio'+key],a.inputs[0])
                 link(node.outputs['Alpha'],a.inputs[1])
-                link(a.outputs[0],f.inputs[key])
+                write_pass(key,a.outputs[0],i,node.outputs['Alpha'])
     if cfg.get('calibrate'):
         times={}
         sizes=tile_history.sizes
@@ -656,7 +726,7 @@ def run():
     for key in keys:
         if key not in ('UV','Viewport') and not (key=='Wireframe' and native_wire):
             shutil.move(str(base/('result_'+key+'.png')),str(destination(key)))
-    finish_backgrounds(s)
+    finish_backgrounds(s,manual)
 
 if animation:
     for key in keys:
