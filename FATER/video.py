@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Use the packaged hardware encoder or fall back to Blender's CPU encoder."""
-import bpy, json, sys, tempfile, shutil, subprocess
+import bpy, json, sys, tempfile, shutil, subprocess, platform, os, stat
 from fractions import Fraction
 from pathlib import Path
 from time import monotonic
@@ -10,17 +10,42 @@ window=bpy.context.window
 done=0
 total=sum(len(item['files']) for item in cfg['items'])
 
+def encoder_target(system,machine):
+    arch={'amd64':'x64','x86_64':'x64','arm64':'arm64','aarch64':'arm64'}.get(machine.lower())
+    if system=='win32' and arch=='x64':
+        return 'windows-x64','ffmpeg.exe',('h264_nvenc','h264_qsv','h264_amf')
+    if system=='darwin' and arch=='arm64':
+        return 'macos-arm64','ffmpeg',('h264_videotoolbox',)
+    if system.startswith('linux') and arch:
+        codecs=['h264_nvenc','h264_amf','h264_vaapi']
+        if arch=='x64':
+            codecs.insert(1,'h264_qsv')
+        return 'linux-'+arch,'ffmpeg',codecs
+    return None
+
 def find_ffmpeg():
-    if sys.platform=='win32':
-        bundled=Path(__file__).resolve().parent/'tools'/'windows-x64'/'ffmpeg.exe'
-        return bundled if bundled.is_file() else None
-    return shutil.which('ffmpeg')
+    target=encoder_target(sys.platform,platform.machine())
+    if not target:
+        return None
+    directory,name,codecs=target
+    bundled=Path(__file__).resolve().parent/'tools'/directory/name
+    if not bundled.is_file() or bundled.is_symlink():
+        return None
+    if os.name=='posix' and not os.access(bundled,os.X_OK):
+        # Some ZIP installers discard the original executable bit.
+        try:
+            bundled.chmod(bundled.stat().st_mode | stat.S_IXUSR)
+        except OSError as exc:
+            print('Encoder permissions unavailable:',exc,flush=True)
+            return None
+    return bundled,codecs
 
 def hardware_video(files,dest):
-    ffmpeg=find_ffmpeg()
-    if not ffmpeg:
+    target=find_ffmpeg()
+    if not target:
         print('Hardware encoder unavailable, using Blender',flush=True)
         return False
+    ffmpeg,encoders=target
     print('FATER FFmpeg',ffmpeg,flush=True)
     width,height=cfg['size']
     rate=Fraction(cfg['fps']/cfg['fps_base']).limit_denominator(100000)
@@ -28,16 +53,17 @@ def hardware_video(files,dest):
     filters=(f'format=gbrap,premultiply=inplace=1,scale={width}:{height}:force_original_aspect_ratio=decrease,'
              f'pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar={aspect},format=yuv420p')
     flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
-    encoders=['h264_nvenc','h264_qsv','h264_amf','h264_videotoolbox']
-    if sys.platform.startswith('linux'):
-        encoders.append('h264_vaapi')
     with tempfile.TemporaryDirectory(dir=dest.parent,prefix='fater_') as work:
         for codec in encoders:
             movie=Path(work)/(codec+'.mp4')
             args=[str(ffmpeg),'-hide_banner','-loglevel','error']
             vf=filters
             if codec=='h264_vaapi':
-                args+=['-vaapi_device','/dev/dri/renderD128']
+                device=next((d for d in sorted(Path('/dev/dri').glob('renderD*'))
+                             if os.access(d,os.R_OK|os.W_OK)),None)
+                if not device:
+                    continue
+                args+=['-vaapi_device',str(device)]
                 vf+=',format=nv12,hwupload'
             args+=['-f','image2pipe','-framerate',str(rate),'-c:v','png','-i','pipe:0',
                    '-vf',vf,'-an','-c:v',codec,'-g','18','-bf','0','-b:v',

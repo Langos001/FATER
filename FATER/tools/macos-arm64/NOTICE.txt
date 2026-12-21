@@ -1,0 +1,4 @@
+FFmpeg developers. imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v7.1 from https://pypi.org/project/imageio-ffmpeg/0.6.0/
+https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+SHA-256: 6d175a4743ca50256e89a8cdd731100f9cee33bd79aeea46894d209410dc6617
+--prefix=/Volumes/tempdisk/sw --extra-cflags=-fno-stack-check --arch=arm64 --cc=/usr/bin/clang --enable-gpl --enable-libvmaf --enable-libopenjpeg --enable-libopus --enable-libmp3lame --enable-libx264 --enable-libx265 --enable-libvpx --enable-libwebp --enable-libass --enable-libfreetype --enable-fontconfig --enable-libtheora --enable-libvorbis --enable-libsnappy --enable-libaom --enable-libvidstab --enable-libzimg --enable-libsvtav1 --enable-libharfbuzz --enable-libkvazaar --pkg-config-flags=--static --enable-ffplay --enable-postproc --enable-neon --enable-runtime-cpudetect --disable-indev=qtkit --disable-indev=x11grab_xcb

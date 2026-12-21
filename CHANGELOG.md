@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.25.0](https://github.com/Langos001/FATER/releases/tag/v1.25.0)
+
+Added universal and platform-specific packages with offline video encoders for Windows x64, Linux x64 and ARM64, and macOS Apple Silicon. Windows encoding and CPU fallback were tested. Native Linux and macOS execution remains unverified.
+
 ### [1.24.0](https://github.com/Langos001/FATER/releases/tag/v1.24.0)
 
 Bundled FFmpeg for Windows x64 hardware encoding. Blender handles CPU encoding if hardware encoding is unavailable.
