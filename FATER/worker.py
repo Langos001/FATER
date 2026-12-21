@@ -175,7 +175,7 @@ def draw_topology(group,camera,scene,thickness):
     import numpy as np
     ink=D.materials.new('Topology ink')
     D.materials.create_gpencil_data(ink)
-    ink.grease_pencil.color=(0.003,0.003,0.003,1)
+    ink.grease_pencil.color=(0,0,0,1)
     graph=bpy.context.evaluated_depsgraph_get()
     cam=camera.evaluated_get(graph)
     view=cam.matrix_world.normalized().inverted_safe()
@@ -242,7 +242,7 @@ def draw_topology(group,camera,scene,thickness):
             target=1.65*(thickness/.65)**.4*np.clip((spacing/15)**.08,.88,1.14)
             diameter=np.clip(np.minimum(target,spacing*.32),1.25,2.1)
             widths=diameter*divisor[edges]/(2*pixels*scale)
-            opacity=np.full_like(widths,.9)
+            opacity=np.ones_like(widths)
             for name,values in [('radius',widths),('opacity',opacity)]:
                 attr=attrs.get(name) or attrs.new(name,'FLOAT','POINT')
                 attr.data.foreach_set('value',values)

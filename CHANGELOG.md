@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.19.1](https://github.com/Langos001/FATER/releases/tag/v1.19.1)
+
+Made viewport wires black and separated wire opacity from thickness.
+
 ### [1.19.0](https://github.com/Langos001/FATER/releases/tag/v1.19.0)
 
 Switched Wireframe to the native Blender viewport overlay with tiled antialiasing and a Grease Pencil fallback.

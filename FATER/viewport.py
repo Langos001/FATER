@@ -126,7 +126,7 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                 obj.select_set(False)
             ctx.view_layer.update()
             theme=ctx.preferences.themes[0].view_3d
-            theme.object_selected=theme.object_active=theme.wire
+            theme.object_selected=theme.object_active=theme.wire=(0,0,0)
             space.show_gizmo=False
             sh=space.shading
             sh.type='SOLID'
@@ -145,7 +145,7 @@ def render_wire_overlay(studio, collection, cfg, filepath):
             ov.show_wireframes=True
             ov.wireframe_threshold=1
             weight=cfg['wireframe_thickness']/.65
-            ov.wireframe_opacity=min(.9,.9*weight)
+            ov.wireframe_opacity=1.0
             from mathutils import Matrix
             factor=2 if weight>=.8 else 3
             # Tile the projection to bound GPU memory independently of output size.
@@ -168,11 +168,14 @@ def render_wire_overlay(studio, collection, cfg, filepath):
                             result[y:y+th,x:x+tw]=tile[:h-y,:w-x]
                 return result
             rgba=capture()
+            # Recover black line cores after supersampling without darkening the solid.
+            ov.show_wireframes=False
+            solid=capture()
+            ink=np.maximum(solid[:,:,:3]-rgba[:,:,:3],0)
+            gain=factor*(1.15+.35*min(weight,1))
+            rgba[:,:,:3]=np.maximum(0,solid[:,:,:3]-gain*ink)
             if weight>1.001:
                 # Widen only the overlay, without spreading shading or alpha.
-                ov.show_wireframes=False
-                solid=capture()
-                ink=np.maximum(solid[:,:,:3]-rgba[:,:,:3],0)
                 spread=ink.copy()
                 for axis in (0,1):
                     a,b=np.swapaxes(ink,0,axis),np.swapaxes(spread,0,axis)
