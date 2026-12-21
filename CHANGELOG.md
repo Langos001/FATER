@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.21.2](https://github.com/Langos001/FATER/releases/tag/v1.21.2)
+
+Fixed an extra color conversion when applying backgrounds to technical passes.
+
 ### [1.21.1](https://github.com/Langos001/FATER/releases/tag/v1.21.1)
 
 Added Custom Image backgrounds with centered cropping, alpha support and saved image paths.
