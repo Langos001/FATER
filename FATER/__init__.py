@@ -203,6 +203,8 @@ class StudioSettings(bpy.types.PropertyGroup):
     animation_device: EnumProperty(name="Animation Render Device",items=DEVICE_MODES,default='AUTO')
     video_device: EnumProperty(name="Video Encoding Render Device",items=DEVICE_MODES,default='AUTO')
     active_studio: StringProperty(default="Studio")
+    use_current_studio: BoolProperty(name="Use current scene as Studio",default=False,
+        description="Render with this scene's camera, lights and world instead of the selected studio")
     path: StringProperty(name="Folder", subtype='DIR_PATH', description="Defaults to Presentation beside the project, or in your home folder")
     camera: BoolProperty(name="Use scene camera",default=True,description="Otherwise fit a three-quarter view automatically")
     visible: BoolProperty(name="All visible models",default=True,description="Ignore selection and include all visible meshes, curves and text")
@@ -332,7 +334,7 @@ def subjects(context,p):
         models=[o for o in models if o in selected or (o.type=='CURVES' and (o.data.surface in selected or o.parent in selected))]
     return models
 
-from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_MT_list,
+from .library import (STUDIO_OT_preview, STUDIO_OT_new, STUDIO_OT_capture, STUDIO_MT_list,
                       draw_library, owner, current, names)
 
 class STUDIO_OT_render(bpy.types.Operator):
@@ -359,6 +361,8 @@ class STUDIO_OT_render(bpy.types.Operator):
         s=owner(context.scene)
         stage=current(context.scene)
         p=s.model_studio
+        if context.scene==s and p.use_current_studio:
+            stage=s
         keys=[k for k in passes if getattr(p,k.lower())]
         if self.calibrate:
             keys=[key for key in keys if key not in ('UV','Viewport','Wireframe')]
@@ -605,7 +609,7 @@ class STUDIO_PT_panel(bpy.types.Panel):
         if folder and not job:
             l.operator("wm.path_open",text="Open Output",icon='FILE_FOLDER').filepath=str(folder)
 
-classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
+classes=(StudioSettings,STUDIO_OT_preview,STUDIO_OT_new,STUDIO_OT_capture,STUDIO_MT_list,STUDIO_OT_render,STUDIO_OT_video,STUDIO_OT_stop,STUDIO_PT_panel)
 def register():
     global tile_tests
     tile_tests=load_tests()

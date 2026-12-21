@@ -4,6 +4,10 @@
 
 ## FATER
 
+### [1.20.0](https://github.com/Langos001/FATER/releases/tag/v1.20.0)
+
+Added Use current scene as Studio and Add current scene as Studio for the scene camera, lights and world.
+
 ### [1.19.1](https://github.com/Langos001/FATER/releases/tag/v1.19.1)
 
 Made viewport wires black and separated wire opacity from thickness.

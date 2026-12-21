@@ -70,6 +70,31 @@ def leave(context):
     free_proxies(stage)
     return src
 
+CURRENT='Current scene'
+
+def capture_setup(stage,src,dg):
+    """Freeze the current frame's rig without sharing editable light or camera data."""
+    inherit(stage,src)
+    if src.world:
+        stage.world=src.world.copy()
+        stage.world['mp_generated']=True
+    for prop in ('pixel_aspect_x','pixel_aspect_y'):
+        setattr(stage.render,prop,getattr(src.render,prop))
+    for prop in ('view_transform','look','exposure','gamma'):
+        setattr(stage.view_settings,prop,getattr(src.view_settings,prop))
+    for obj in src.objects:
+        if obj!=src.camera and (obj.type!='LIGHT' or obj.hide_render or obj.name not in dg.view_layer.objects):
+            continue
+        ev=obj.evaluated_get(dg)
+        data=ev.data.copy()
+        data.animation_data_clear()
+        copy=bpy.data.objects.new(obj.name,data)
+        copy.matrix_world=ev.matrix_world.copy()
+        copy['mp_generated']=True
+        stage.collection.objects.link(copy)
+        if obj==src.camera:
+            stage.camera=copy
+
 def enter(context,src,key,label,template,models,replace=None):
     stage=None if replace else lookup(src,key)
     new=stage is None
@@ -103,7 +128,9 @@ def enter(context,src,key,label,template,models,replace=None):
                 copies.append(proxy)
         if not copies:
             raise ValueError('Select a model with geometry')
-        if new:
+        if new and template==CURRENT:
+            capture_setup(stage,src,dg)
+        elif new:
             setup(stage,src,copies,dg,p.camera,template)
             stage.world['mp_generated']=True
             for obj in stage.objects:
@@ -152,6 +179,28 @@ class STUDIO_OT_preview(bpy.types.Operator):
     def execute(self,context):
         return change(self,context,self.key,self.action)
 
+class STUDIO_OT_capture(bpy.types.Operator):
+    bl_idname='modelstudio.capture'
+    bl_label='Add current scene as Studio'
+    bl_description='Save the current camera, lights and world as an editable studio and open it'
+
+    @classmethod
+    def poll(cls,context):
+        return bool(context.scene and not context.scene.studio_source and context.scene.camera)
+
+    def execute(self,context):
+        src=context.scene
+        used={name.casefold() for name in (*DEFAULTS,*(title(s) for s in stages(src)))}
+        label=src.name
+        i=1
+        while label.casefold() in used:
+            i+=1
+            label=f'{src.name} {i}'
+        result=change(self,context,uuid4().hex,'NEW',label,CURRENT)
+        if 'FINISHED' in result:
+            src.model_studio.use_current_studio=False
+        return result
+
 class STUDIO_OT_new(bpy.types.Operator):
     bl_idname='modelstudio.new'
     bl_label='New Studio'
@@ -161,7 +210,7 @@ class STUDIO_OT_new(bpy.types.Operator):
 
     def invoke(self,context,event):
         stage=current(context.scene)
-        if stage:
+        if stage and stage['mp_template'] in DEFAULTS:
             self.template=stage['mp_template']
         return context.window_manager.invoke_props_dialog(self)
 
@@ -213,7 +262,7 @@ def change(op,context,key,action,label=None,template=None):
         models=[src.objects[n] for n in names(scene) if n in src.objects]
     else:
         models=subjects(context,p)
-    if not models or (p.camera and not src.camera and (not target or action=='RESET')):
+    if not models or ((p.camera or template==CURRENT) and not src.camera and (not target or action=='RESET')):
         op.report({'ERROR'},'Check selection and scene camera')
         return {'CANCELLED'}
     if inside:
@@ -241,6 +290,12 @@ class STUDIO_MT_list(bpy.types.Menu):
 def draw_library(box,scene):
     stage=current(scene)
     if not scene.studio_source:
+        box.prop(scene.model_studio,'use_current_studio')
+        if scene.model_studio.use_current_studio:
+            box.operator('modelstudio.capture',icon='ADD')
+            if not scene.camera:
+                box.label(text='Set a scene camera first',icon='ERROR')
+            return
         box.prop(scene.model_studio,'camera',text='Scene camera on create / reset')
     row=box.row(align=True)
     row.menu('STUDIO_MT_list',text=title(stage),icon='LIGHT')

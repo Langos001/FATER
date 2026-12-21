@@ -300,7 +300,7 @@ def run():
     print('FATER render',s.cycles.device,'compositor',r.compositor_device,
           'requested graphics',sys.argv[sys.argv.index('--gpu-backend')+1] if '--gpu-backend' in sys.argv else 'Auto',flush=True)
     if existing:
-        print('Using studio',existing.name,cam.data.lens,[o.name for o in existing.objects if o.type=='LIGHT'],flush=True)
+        print('Using studio',existing.name,cam.data.lens,[o.name for o in s.objects if o.type=='LIGHT'],flush=True)
     source_layer=src.view_layers[cfg['layer']].cycles
     enabled=s.cycles.use_denoising and source_layer.use_denoising
     fast=cfg.get('quality')=='FAST'
@@ -332,7 +332,7 @@ def run():
         if (k=='Surface' and ('Combined' in keys or shared)) or k in keys:
             groups[k]=D.collections.new('Studio '+k)
             root.children.link(groups[k])
-    if existing:
+    if existing and existing!=src:
         for obj in existing.objects:
             if obj.get('mp_proxy') or obj.hide_render or obj.type in {'LIGHT','CAMERA','EMPTY'}:
                 continue

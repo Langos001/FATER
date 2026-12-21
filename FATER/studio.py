@@ -30,6 +30,8 @@ def setup(s,src,meshes,dg,use_camera,preset='Studio',existing=None,bounds=None):
         # and camera. Keep extra set geometry out of the technical layers.
         s.world=existing.world
         for obj in existing.objects:
+            if existing==src and (obj.name not in dg.view_layer.objects or obj.type=='EMPTY'):
+                continue
             if obj.type in {'LIGHT','CAMERA','EMPTY'} and not obj.hide_render:
                 root.objects.link(obj)
         cam=existing.camera
